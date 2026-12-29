@@ -132,7 +132,7 @@ registerSocketHandlers(io, { store, terminalManager, stateDetector, orchestrator
 
 // On server startup, reset sessions that claim to be running but have no pty
 for (const session of store.getSessions()) {
-  const commandMeta = classifyCommand(session.command || 'claude');
+  const commandMeta = classifyCommand(session.command || safeModeConfig.defaultSessionCommand);
   const normalization = {};
   if (session.sessionType !== commandMeta.sessionType) normalization.sessionType = commandMeta.sessionType;
   if (session.baseCommand !== commandMeta.baseCommand) normalization.baseCommand = commandMeta.baseCommand;

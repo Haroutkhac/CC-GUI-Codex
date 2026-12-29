@@ -154,24 +154,36 @@ export class Store {
     const project = this.data.projects[projectId];
     if (!project) return null;
 
-    // Pick a starter from this project's region
+    // Pick a starter from this project's region (prefer unused starter first, then expand across all starters)
     const existingSessions = this.getSessionsByProject(projectId);
-    const starterIdx = existingSessions.length % project.starters.length;
-    const starter = project.starters[starterIdx];
+    const usedStarters = new Set(existingSessions.map(s => s.starter));
+    const allStarters = REGIONS.flatMap(r => r.starters);
+    const starter =
+      project.starters.find(st => !usedStarters.has(st)) ||
+      allStarters.find(st => !usedStarters.has(st)) ||
+      project.starters[existingSessions.length % project.starters.length];
+
+    const prettyStarter = starter.charAt(0).toUpperCase() + starter.slice(1);
+    const resolvedName = (name && String(name).trim() && String(name).trim() !== 'New Session')
+      ? String(name).trim()
+      : `${prettyStarter} #${existingSessions.length + 1}`;
 
     const resolvedCommand = command || getDefaultSessionCommand();
     const commandMeta = classifyCommand(resolvedCommand);
     const session = {
       id,
       projectId,
-      name,
+      name: resolvedName,
       command: resolvedCommand,
       sessionType: commandMeta.sessionType,
       baseCommand: commandMeta.baseCommand,
       unsafeCommand: commandMeta.unsafeCommand,
       status: 'idle',
       starter,
-      claudeSessionId: null, // set when Claude CLI is spawned with --session-id
+      claudeSessionId: null,
+      codexSessionId: null,
+      forkFromCodexSessionId: null,
+      forkFromClaudeSessionId: null,
       createdAt: new Date().toISOString(),
     };
     this.data.sessions[id] = session;

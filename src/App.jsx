@@ -13,13 +13,15 @@ export default function App() {
   const {
     socket, connected, projects, sessions, summaries, notifications, orchestratorQueue,
     aiSummaries, aiDiffs, aiBranches, aiConflicts, prStatuses, aiStatus,
-    createProject, deleteProject, updateProject, createSession, quickCreateSession, forkSession, deleteSession,
+    createProject, deleteProject, updateProject, createSession, quickCreateSession,
+    updateSession, forkSession, deleteSession,
     attachTerminal, detachTerminal, sendTerminalInput, resizeTerminal, restartTerminal,
     dismissNotification, pushNotification, createPR,
   } = useSocket();
 
   const [activeTerminal, setActiveTerminal] = useState(null);
   const [activeProjectId, setActiveProjectId] = useState(null);
+  const [focusRequest, setFocusRequest] = useState(null);
   const lastTerminalRef = useRef(null);
   const restoredRef = useRef(false);
 
@@ -41,9 +43,9 @@ export default function App() {
     } catch {}
   }, [sessions, projects]);
 
-  // If active project was deleted, fall back to first available
+  // If active project was deleted or none selected yet, fall back to first available
   useEffect(() => {
-    if (activeProjectId && !projects.find(p => p.id === activeProjectId)) {
+    if ((!activeProjectId && projects.length > 0) || (activeProjectId && !projects.find(p => p.id === activeProjectId))) {
       setActiveProjectId(projects[0]?.id || null);
     }
   }, [projects, activeProjectId]);
@@ -74,10 +76,22 @@ export default function App() {
     if (session) setActiveProjectId(session.projectId);
     setActiveTerminal(sessionId);
     setCarouselProject(null);
+    setDialog(null);
+    setDialogData(null);
   }, [sessions]);
 
   const handleOpenGallery = useCallback(() => {
-    setShowGrid(v => !v);
+    setShowGrid(v => {
+      const next = !v;
+      if (next && !activeProjectId && projects.length > 0) {
+        setActiveProjectId(projects[0].id);
+      }
+      return next;
+    });
+  }, [activeProjectId, projects]);
+
+  const handleFocusProject = useCallback((projectId) => {
+    setFocusRequest({ projectId, ts: Date.now() });
   }, []);
 
   // GameCanvas callbacks
@@ -104,7 +118,10 @@ export default function App() {
 
   const handleTableInteract = useCallback((projectId) => {
     const project = projects.find(p => p.id === projectId);
-    if (project) setCarouselProject(project);
+    if (project) {
+      setActiveProjectId(project.id);
+      setCarouselProject(project);
+    }
   }, [projects]);
 
   const [dialogError, setDialogError] = useState(null);
@@ -115,7 +132,10 @@ export default function App() {
       const project = await createProject(name, path);
       setDialog(null);
       setDialogData(null);
-      if (project?.id) setActiveProjectId(project.id);
+      if (project?.id) {
+        setActiveProjectId(project.id);
+        setFocusRequest({ projectId: project.id, ts: Date.now() });
+      }
     } catch (err) {
       console.error('Failed to create project:', err);
       setDialogError(err.message || 'Failed to create project');
@@ -130,8 +150,13 @@ export default function App() {
       if (session?.id) openTerminal(session.id);
     } catch (err) {
       console.error('Failed to create session:', err);
+      pushNotification({
+        type: 'error',
+        title: 'Could not spawn Pokémon',
+        body: err?.message || 'Session creation failed',
+      });
     }
-  }, [createSession, openTerminal]);
+  }, [createSession, openTerminal, pushNotification]);
 
   const handleDeleteProject = useCallback(async (projectId) => {
     try {
@@ -145,14 +170,19 @@ export default function App() {
   }, [deleteProject]);
 
   const handleQuickCreate = useCallback(async (projectId) => {
-    const project = projects.find(p => p.id === projectId);
+    const targetId = projectId || activeProjectId || projects[0]?.id;
+    if (!targetId) {
+      setDialog('createProject');
+      return;
+    }
+    const project = projects.find(p => p.id === targetId);
     if (project?.pathMissing) {
       setDialog('relocate');
       setDialogData(project);
       return;
     }
     try {
-      const session = await quickCreateSession(projectId);
+      const session = await quickCreateSession(targetId);
       if (session?.id) openTerminal(session.id);
     } catch (err) {
       console.error('Failed to create session:', err);
@@ -162,7 +192,34 @@ export default function App() {
         body: err?.message || 'Session creation failed',
       });
     }
-  }, [projects, quickCreateSession, openTerminal, pushNotification]);
+  }, [projects, activeProjectId, quickCreateSession, openTerminal, pushNotification]);
+
+  const handleRenameSession = useCallback(async (sessionId, newName) => {
+    try {
+      await updateSession(sessionId, { name: newName });
+    } catch (err) {
+      pushNotification({
+        type: 'error',
+        title: 'Could not rename Pokémon',
+        body: err?.message || 'Rename failed',
+      });
+    }
+  }, [updateSession, pushNotification]);
+
+  const handleForkSession = useCallback(async (sessionId) => {
+    try {
+      const forked = await forkSession(sessionId);
+      if (forked?.id) {
+        openTerminal(forked.id);
+      }
+    } catch (err) {
+      pushNotification({
+        type: 'error',
+        title: 'Could not fork Pokémon',
+        body: err?.message || 'Fork failed',
+      });
+    }
+  }, [forkSession, openTerminal, pushNotification]);
 
   const handleRelocateProject = useCallback(async (projectId, newPath) => {
     try {
@@ -182,8 +239,7 @@ export default function App() {
     setActiveTerminal(sessionId);
   }, []);
 
-  // Global keyboard shortcuts. The handler reads from a ref so the listener
-  // only attaches once and avoids re-binding on every state change.
+  // Global keyboard shortcuts
   const shortcutStateRef = useRef(null);
   shortcutStateRef.current = {
     activeTerminal, dialog, carouselProject, confirmDialog, showGrid,
@@ -195,6 +251,8 @@ export default function App() {
     const handleKey = (e) => {
       const s = shortcutStateRef.current;
       if (e.key === 'Escape') {
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag === 'INPUT' && s.activeTerminal) return;
         e.preventDefault();
         e.stopPropagation();
         if (s.confirmDialog) s.setConfirmDialog(null);
@@ -211,7 +269,7 @@ export default function App() {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
 
-      if (s.dialog || s.carouselProject) return;
+      if (s.dialog || s.carouselProject || s.confirmDialog) return;
 
       switch (e.key) {
         case 'n':
@@ -219,9 +277,13 @@ export default function App() {
           s.setDialog('createProject');
           break;
         case 's':
+          if (!s.showGrid) break; // On map, 's' walks down (WASD); in gallery, 's' spawns
           e.preventDefault();
-          if (s.activeProjectId) s.handleQuickCreate(s.activeProjectId);
-          else if (s.projects.length > 0) s.handleQuickCreate(s.projects[0].id);
+          s.handleQuickCreate(s.activeProjectId);
+          break;
+        case 'g':
+          e.preventDefault();
+          s.setShowGrid(v => !v);
           break;
         default:
           if (e.key >= '1' && e.key <= '9') {
@@ -249,9 +311,9 @@ export default function App() {
     ? sessions.filter(s => s.projectId === activeProjectId)
     : [];
 
-  const activeProject = projects.find(p => p.id === activeProjectId) || null;
-  const activeProjectSessions = activeProjectId
-    ? sessions.filter(s => s.projectId === activeProjectId)
+  const activeProject = projects.find(p => p.id === activeProjectId) || projects[0] || null;
+  const activeProjectSessions = activeProject
+    ? sessions.filter(s => s.projectId === activeProject.id)
     : [];
 
   return (
@@ -262,14 +324,19 @@ export default function App() {
         connected={connected}
         aiStatus={aiStatus}
         orchestratorQueue={orchestratorQueue}
+        activeProjectId={activeProject?.id || null}
+        onSelectProject={setActiveProjectId}
+        onFocusProject={handleFocusProject}
         showGrid={showGrid}
         onOpenGallery={handleOpenGallery}
         onCreateProject={() => setDialog('createProject')}
+        onSpawnSession={() => handleQuickCreate(activeProject?.id)}
       />
 
       <GameCanvas
         projects={projects}
         sessions={sessions}
+        focusRequest={focusRequest}
         onNPCInteract={handleNPCInteract}
         onTableInteract={handleTableInteract}
         onDeleteTable={handleDeleteTable}
@@ -290,6 +357,13 @@ export default function App() {
             aiConflicts={aiConflicts}
             prStatuses={prStatuses}
             onSelectSession={openTerminal}
+            onCreateSession={handleQuickCreate}
+            onCustomCreateSession={(proj) => {
+              setDialogData(proj);
+              setDialog('createSession');
+            }}
+            onForkSession={handleForkSession}
+            onDeleteSession={handleDismissNPC}
             onCreatePR={createPR}
           />
         </main>
@@ -302,6 +376,7 @@ export default function App() {
         orchestratorQueue={orchestratorQueue}
         aiSummaries={aiSummaries}
         onSelectSession={openTerminal}
+        onSelectProject={(pid) => { setActiveProjectId(pid); handleFocusProject(pid); }}
         onDismissNotification={dismissNotification}
       />
 
@@ -314,14 +389,23 @@ export default function App() {
           summaries={summaries}
           onSelectSession={openTerminal}
           onCreateSession={() => handleQuickCreate(carouselProject.id)}
+          onCustomCreateSession={() => {
+            setDialogData(carouselProject);
+            setDialog('createSession');
+            setCarouselProject(null);
+          }}
+          onRenameSession={handleRenameSession}
           onDeleteSession={deleteSession}
-          onForkSession={forkSession}
+          onForkSession={handleForkSession}
           onShowOptions={() => {
             setDialog('tableMenu');
             setDialogData(carouselProject);
             setCarouselProject(null);
           }}
           onClose={() => setCarouselProject(null)}
+          onConfirm={(message, action) => {
+            setConfirmDialog({ message, onConfirm: () => { action(); setConfirmDialog(null); } });
+          }}
         />
       )}
 
@@ -330,6 +414,7 @@ export default function App() {
           sessionId={terminalSessionId}
           visible={!!activeTerminal}
           sessionName={terminalSession?.name}
+          starterName={terminalSession?.starter}
           projectName={terminalSession ? projects.find(p => p.id === terminalSession.projectId)?.name : null}
           branch={terminalSession?.branch}
           sessionType={terminalSession?.sessionType}
@@ -338,6 +423,7 @@ export default function App() {
           safeMode={aiStatus?.safeMode}
           socket={socket}
           onClose={() => setActiveTerminal(null)}
+          onRenameSession={handleRenameSession}
           sendInput={sendTerminalInput}
           resizeTerminal={resizeTerminal}
           attachTerminal={attachTerminal}
@@ -359,7 +445,7 @@ export default function App() {
         <CreateSessionDialog
           projectId={dialogData.id}
           projectName={dialogData.name}
-          defaultCommand={aiStatus?.defaultSessionCommand || 'claude'}
+          defaultCommand={aiStatus?.defaultSessionCommand || 'codex'}
           onSubmit={handleCreateSession}
           onCancel={() => { setDialog(null); setDialogData(null); }}
         />

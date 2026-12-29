@@ -106,7 +106,9 @@ function buildNativePasteHandler(lifecycle, sendInput, sessionId) {
 
 function attachSocketHandlers({ socket, sessionId, term, lifecycle, fitAddon, attachTerminal, resizeTerminal }) {
   const handleData = ({ sessionId: sid, data }) => {
-    if (!lifecycle.disposed && sid === sessionId && data) term.write(data);
+    if (!lifecycle.disposed && sid === sessionId && data) {
+      term.write(data);
+    }
   };
   const handleAttached = ({ sessionId: sid }) => {
     if (lifecycle.disposed || sid !== sessionId) return;

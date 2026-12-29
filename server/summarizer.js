@@ -1,8 +1,7 @@
 // Summarizer: batches terminal output and calls Claude CLI to generate session summaries.
 
 import './types.js';
-import { execFile } from 'child_process';
-import { stripAnsi } from './utils.js';
+import { stripAnsi, runAgentTextPrompt } from './utils.js';
 
 const SUMMARY_DEBOUNCE_MS = 2000;
 const MAX_OUTPUT_CHARS = 3000;
@@ -189,7 +188,7 @@ export class Summarizer {
       return section;
     });
 
-    return `You monitor Claude Code agent sessions for a developer. Analyze each session's recent terminal output and summarize what the agent worked on.
+    return `You monitor coding agent CLI sessions (Codex / Claude Code) for a developer. Analyze each session's recent terminal output and summarize what the agent worked on.
 
 For each session return JSON:
 [{"sessionId":"<id>","summary":"<what the agent did — mention specific files edited, functions added/changed, bugs fixed, features built>","action":"<what user should do next, or 'None' if nothing needed>"}]
@@ -211,16 +210,7 @@ Respond ONLY with the JSON array, nothing else:`;
   }
 
   _callClaude(prompt) {
-    return new Promise((resolve, reject) => {
-      execFile('claude', ['-p', prompt, '--output-format', 'text'], {
-        timeout: CALL_TIMEOUT_MS,
-        maxBuffer: 1024 * 512,
-        env: { ...process.env },
-      }, (err, stdout) => {
-        if (err) reject(err);
-        else resolve(stdout?.trim() || '');
-      });
-    });
+    return runAgentTextPrompt(prompt, { timeoutMs: CALL_TIMEOUT_MS });
   }
 
   _parseResponse(raw, sessionIds) {

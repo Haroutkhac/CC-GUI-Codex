@@ -47,7 +47,8 @@ const STATE_RANK = { waiting: 0, error: 0, completed: 1, working: 2, active: 2, 
 
 export default function AgentGrid({
   project, sessions, orchestratorQueue, aiSummaries, aiBranches, aiDiffs,
-  aiConflicts, prStatuses, onSelectSession, onCreatePR,
+  aiConflicts, prStatuses, onSelectSession, onCreateSession, onCustomCreateSession,
+  onForkSession, onDeleteSession, onCreatePR,
 }) {
   const cards = useMemo(() => {
     const queueById = new Map((orchestratorQueue || []).map(q => [q.sessionId, q]));
@@ -94,40 +95,60 @@ export default function AgentGrid({
     return (
       <div className="agent-grid-empty">
         <div className="agent-grid-empty-title">NO TABLE SELECTED</div>
-        <div className="agent-grid-empty-hint">Pick a table from the top-left to see its Pokemon</div>
-      </div>
-    );
-  }
-
-  if (cards.length === 0) {
-    return (
-      <div className="agent-grid-empty">
-        <div className="agent-grid-empty-title">{project.name?.toUpperCase() || 'TABLE'}</div>
-        <div className="agent-grid-empty-hint">No Pokemon at this table yet — press S to spawn one</div>
+        <div className="agent-grid-empty-hint">Add or select a project table in the top-left to view its Pokemon.</div>
       </div>
     );
   }
 
   return (
-    <div className="agent-grid">
-      {cards.map(c => (
-        <AgentCard
-          key={c.session.id}
-          card={c}
-          sessions={sessions}
-          onSelect={() => onSelectSession(c.session.id)}
-          onCreatePR={onCreatePR}
-        />
-      ))}
+    <div className="agent-grid-wrap">
+      <div className="agent-grid-toolbar">
+        <div>
+          <span className="agent-grid-project-title">{project.name}</span>
+          <span className="agent-grid-project-sub">{project.region} Region &bull; {sessions.length} Pokemon</span>
+        </div>
+        <div className="agent-grid-toolbar-btns">
+          <button className="pkmn-hud-btn" onClick={() => onCreateSession?.(project.id)}>
+            + QUICK SPAWN
+          </button>
+          {onCustomCreateSession && (
+            <button className="pkmn-hud-btn" onClick={() => onCustomCreateSession(project)}>
+              + NAMED POKEMON
+            </button>
+          )}
+        </div>
+      </div>
+
+      {cards.length === 0 ? (
+        <div className="agent-grid-empty">
+          <div className="agent-grid-empty-title">{project.name?.toUpperCase() || 'TABLE'}</div>
+          <div className="agent-grid-empty-hint">No Pokemon at this table yet — click + QUICK SPAWN or press S</div>
+        </div>
+      ) : (
+        <div className="agent-grid">
+          {cards.map(c => (
+            <AgentCard
+              key={c.session.id}
+              card={c}
+              sessions={sessions}
+              onSelect={() => onSelectSession(c.session.id)}
+              onFork={onForkSession ? () => onForkSession(c.session.id) : null}
+              onDelete={onDeleteSession ? () => onDeleteSession(c.session.id, c.session.name || capitalize(c.session.starter)) : null}
+              onCreatePR={onCreatePR}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-function AgentCard({ card, sessions, onSelect, onCreatePR }) {
+function AgentCard({ card, sessions, onSelect, onFork, onDelete, onCreatePR }) {
   const { session, priority, reason, summary, branch, diff, prStatus, conflicts, overlaps } = card;
   const statusColor = STATUS_COLORS[session.status] || '#808080';
   const priorityColor = PRIORITY_COLORS[priority];
   const starterName = session.starter ? capitalize(session.starter) : '???';
+  const titleText = session.name || starterName;
   const stateLabel = getGranularLabel(session);
   const isWaiting = session.status === 'waiting';
   const isHighPriority = priority >= 3;
@@ -141,16 +162,19 @@ function AgentCard({ card, sessions, onSelect, onCreatePR }) {
   const prError = prStatus?.status === 'error';
 
   return (
-    <button
+    <div
+      role="button"
+      tabIndex={0}
       className={`agent-card ${isHighPriority ? 'high-priority' : ''} ${isWaiting ? 'urgent' : ''} ${hasConflicts ? 'conflict' : ''}`}
       onClick={onSelect}
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(); } }}
       style={{ borderLeftColor: priorityColor }}
     >
       <div className="agent-card-header">
         <span className={`agent-card-dot ${isHighPriority ? 'blink' : ''}`} style={{ background: priorityColor }} />
-        <span className="agent-card-name">{starterName}</span>
-        <span className="agent-card-session">{session.name}</span>
-        {session.sessionType === 'protected_agent' && <span className="agent-card-badge">PROT</span>}
+        <span className="agent-card-name" title={titleText}>{titleText}</span>
+        <span className="agent-card-session">{starterName}</span>
+        <span className="agent-card-badge">{(session.baseCommand || session.command || 'codex').toUpperCase()}</span>
       </div>
 
       <div className="agent-card-state" style={{ color: statusColor }}>
@@ -179,32 +203,56 @@ function AgentCard({ card, sessions, onSelect, onCreatePR }) {
             <span className="agent-card-conflict">
               CONFLICT w/ {conflicts.map(c => {
                 const o = sessions.find(s => s.id === c.with);
-                return o?.starter ? capitalize(o.starter) : '?';
+                return o?.name || (o?.starter ? capitalize(o.starter) : '?');
               }).join(', ')}
             </span>
           )}
         </div>
       )}
 
-      {(hasBranch || prDone || prBusy || prError) && (
-        <div className="agent-card-pr">
-          {prDone && (
-            <span className="agent-card-pr-done" onClick={e => { e.stopPropagation(); window.open(prStatus.prUrl, '_blank'); }}>
-              PR ✓
-            </span>
-          )}
-          {prBusy && <span className="agent-card-pr-busy">{prStatus.status.toUpperCase()}</span>}
-          {prError && <span className="agent-card-pr-error" title={prStatus.error}>PR FAIL</span>}
-          {!prDone && !prBusy && hasBranch && session.branch && (
-            <span
-              className="agent-card-pr-create"
-              onClick={e => { e.stopPropagation(); onCreatePR?.(session.id); }}
+      <div className="agent-card-actions">
+        {(hasBranch || prDone || prBusy || prError) && (
+          <div className="agent-card-pr">
+            {prDone && (
+              <span className="agent-card-pr-done" onClick={e => { e.stopPropagation(); window.open(prStatus.prUrl, '_blank'); }}>
+                PR ✓
+              </span>
+            )}
+            {prBusy && <span className="agent-card-pr-busy">{prStatus.status.toUpperCase()}</span>}
+            {prError && <span className="agent-card-pr-error" title={prStatus.error}>PR FAIL</span>}
+            {!prDone && !prBusy && hasBranch && session.branch && (
+              <span
+                className="agent-card-pr-create"
+                onClick={e => { e.stopPropagation(); onCreatePR?.(session.id); }}
+              >
+                CREATE PR
+              </span>
+            )}
+          </div>
+        )}
+        <div className="agent-card-mini-btns">
+          {onFork && (
+            <button
+              type="button"
+              className="agent-card-mini-btn"
+              title="Fork session"
+              onClick={e => { e.stopPropagation(); onFork(); }}
             >
-              CREATE PR
-            </span>
+              FORK
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              className="agent-card-mini-btn danger"
+              title="Release Pokemon"
+              onClick={e => { e.stopPropagation(); onDelete(); }}
+            >
+              ✕
+            </button>
           )}
         </div>
-      )}
-    </button>
+      </div>
+    </div>
   );
 }

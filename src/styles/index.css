@@ -35,10 +35,18 @@ html, body, #root {
   padding: 8px 12px;
   box-shadow: 4px 4px 0 rgba(0,0,0,0.3);
 }
-.pkmn-hud-title { font-size: 10px; color: #383838; margin-bottom: 4px; }
+.pkmn-hud-title-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+.pkmn-hud-title { font-size: 10px; color: #383838; }
+.pkmn-engine-badge {
+  font-size: 6px;
+  padding: 3px 6px;
+  background: #3060A0;
+  color: #F8F8F0;
+  border: 2px solid #204070;
+}
 .pkmn-safe-banner {
   display: inline-block;
-  margin-bottom: 6px;
+  margin-bottom: 0;
   padding: 4px 6px;
   font-size: 7px;
   color: #7A1F1F;
@@ -291,7 +299,7 @@ html, body, #root {
 
 /* === TERMINAL OVERLAY === */
 .terminal-overlay {
-  position: absolute; inset: 0; z-index: 100;
+  position: fixed; inset: 0; z-index: 950;
   display: flex; flex-direction: column;
   background: #181820;
   animation: slideUp 0.15s ease-out;
@@ -901,3 +909,137 @@ html, body, #root {
 .agent-card-pr-done { color: #2ECC71; border-color: #2ECC71; cursor: pointer; }
 .agent-card-pr-busy { color: #C08800; border-color: #C08800; }
 .agent-card-pr-error { color: #C04040; border-color: #C04040; }
+
+
+/* === CODEX GYM POLISH === */
+.pkmn-hud-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pkmn-hud-project-count {
+  font-size: 6px;
+  padding: 1px 4px;
+  background: rgba(0, 0, 0, 0.12);
+  border-radius: 2px;
+}
+.pkmn-hud-project.active .pkmn-hud-project-count {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.agent-grid-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.agent-grid-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: #F8F8F0;
+  border: 3px solid #383838;
+  box-shadow: 4px 4px 0 rgba(0,0,0,0.35);
+  flex-wrap: wrap;
+}
+.agent-grid-project-title {
+  font-size: 11px;
+  color: #282828;
+  margin-right: 10px;
+}
+.agent-grid-project-sub {
+  font-size: 7px;
+  color: #706860;
+}
+.agent-grid-toolbar-btns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.agent-card-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-transform: none;
+}
+.agent-card-session {
+  flex: 0 0 auto;
+  text-transform: capitalize;
+}
+.agent-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 2px;
+}
+.agent-card-mini-btns {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.agent-card-mini-btn {
+  font-family: 'Press Start 2P', monospace;
+  font-size: 6px;
+  padding: 3px 6px;
+  background: #F0E8D8;
+  color: #383838;
+  border: 1px solid #A09880;
+  cursor: pointer;
+}
+.agent-card-mini-btn:hover {
+  background: #E0D8C8;
+  border-color: #383838;
+}
+.agent-card-mini-btn.danger {
+  color: #C04040;
+  border-color: #C04040;
+}
+.agent-card-mini-btn.danger:hover {
+  background: rgba(192, 64, 64, 0.14);
+}
+
+.terminal-title-btn {
+  font-family: 'Press Start 2P', monospace;
+  font-size: 9px;
+  color: #383838;
+  background: none;
+  border: 1px dashed transparent;
+  padding: 2px 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.terminal-title-btn:hover {
+  border-color: #808080;
+  background: #E8E0D0;
+}
+.terminal-title-edit-icon {
+  font-size: 8px;
+  opacity: 0.55;
+}
+.terminal-title-input {
+  font-family: 'Press Start 2P', monospace;
+  font-size: 9px;
+  color: #282828;
+  background: #FFF;
+  border: 2px solid #3060A0;
+  padding: 3px 6px;
+  outline: none;
+  min-width: 180px;
+}
+
+.sidebar-roster-species {
+  font-size: 6px;
+  color: #706858;
+  text-transform: uppercase;
+  background: #ECE4D4;
+  padding: 1px 4px;
+  border: 1px solid #C8BFA8;
+  flex-shrink: 0;
+}

@@ -10,7 +10,8 @@
     "build": "vite build",
     "start": "node server/index.js --production",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "postinstall": "node -e \"import('fs').then(fs=>{const d='node_modules/node-pty/prebuilds';if(fs.existsSync(d))for(const e of fs.readdirSync(d)){const p=d+'/'+e+'/spawn-helper';if(fs.existsSync(p))fs.chmodSync(p,0o755)}})\""
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.10.0",

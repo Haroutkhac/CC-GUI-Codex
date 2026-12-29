@@ -1,6 +1,6 @@
-# CC-GUI
+# Codex Gym (CC-GUI)
 
-A retro-themed dashboard for managing multiple [Claude Code](https://docs.anthropic.com/en/docs/claude-code) CLI sessions in parallel. Spawn sessions per project, watch them work in a card grid, and jump into any terminal when one needs your attention.
+A retro Pokémon-themed command center for managing multiple [Codex CLI](https://github.com/openai/codex) sessions in parallel (with backwards compatibility for Claude Code and custom shell commands). Walk around project tables on the pixel-art gym map or switch to the priority-sorted gallery, see crisp titles and live state badges above every Pokémon, fork or rename sessions inline, and jump into any xterm.js terminal when an agent needs your attention.
 
 ## Demo
 
@@ -11,7 +11,7 @@ Full-quality video: [cc-gui-demo.mov](docs/media/cc-gui-demo.mov)
 ## What it does
 
 - **Projects ("Tables")** — each project points to a directory on your machine
-- **Sessions ("Pokémon")** — each session runs `claude` (or any command) in that project's directory via a real PTY
+- **Sessions ("Pokémon")** — each session runs `codex --no-alt-screen` (or any command) in an isolated git worktree via a real PTY, with automatic resume (`codex resume`), forking (`codex fork`), OSC 7501 state detection, `~/.codex/state_5.sqlite` rollout tracking, and auto-adopted titles
 - **Agent grid** — the main view shows every session for the selected project as a card, sorted by priority (urgent → waiting → working → idle), with live state, summary, branch info, and PR controls
 - **Activity sidebar** — always-visible rail on the right with alerts and a cross-project priority queue; click any item to jump into its terminal
 - **Terminal overlay** — full xterm.js terminal with mobile support, session swipe/switch, and one-tap restart
@@ -42,14 +42,14 @@ The server spawns each session as a real PTY via `node-pty` and streams output o
 | Dependency | Required | Purpose |
 |-----------|----------|---------|
 | [Node.js](https://nodejs.org/) 18+ | Yes | Runtime for the server and build tools |
-| [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) | Yes | The `claude` command that sessions run by default |
+| [Codex CLI](https://github.com/openai/codex) (`codex`) | Yes | The `codex` command that sessions run by default |
 | [GitHub CLI](https://cli.github.com/) (`gh`) | No | Enables GitHub repo discovery in the project picker |
 
 **Verify your setup:**
 
 ```bash
 node --version    # Should print v18.x or higher
-claude --version  # Should print the Claude Code version
+codex --version   # Should print the Codex CLI version
 gh auth status    # Optional — should show "Logged in" if you want GitHub discovery
 ```
 
@@ -111,7 +111,7 @@ HOST=127.0.0.1
 ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 ALLOW_UNSAFE_REMOTE=false
 PROTECTED_AGENT_COMMANDS=codex,openai
-DEFAULT_SESSION_COMMAND=claude
+DEFAULT_SESSION_COMMAND=codex
 ```
 
 Setting `HOST` to a non-local address while safe mode is on fails startup unless `ALLOW_UNSAFE_REMOTE=true` is also set. To boot with Codex as the default command: `DEFAULT_SESSION_COMMAND=codex npm run dev` (you can still override the command per session).

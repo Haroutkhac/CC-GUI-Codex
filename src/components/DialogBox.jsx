@@ -202,7 +202,7 @@ export function CreateProjectDialog({ onSubmit, onCancel, serverError }) {
   );
 }
 
-export function CreateSessionDialog({ projectId, projectName, defaultCommand = 'claude', onSubmit, onCancel }) {
+export function CreateSessionDialog({ projectId, projectName, defaultCommand = 'codex', onSubmit, onCancel }) {
   const [name, setName] = useState('');
   const [command, setCommand] = useState(defaultCommand);
 
@@ -212,10 +212,10 @@ export function CreateSessionDialog({ projectId, projectName, defaultCommand = '
         <div className="pkmn-dialog-inner">
           <div className="pkmn-dialog-title">NEW SESSION</div>
           <div className="pkmn-dialog-sub">Table: {projectName}</div>
-          <form onSubmit={e => { e.preventDefault(); if (name) onSubmit(projectId, name, command); }}>
+          <form onSubmit={e => { e.preventDefault(); onSubmit(projectId, name.trim(), command.trim() || defaultCommand); }}>
             <div className="pkmn-field">
-              <label>NAME</label>
-              <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder="Bug Fix" autoFocus />
+              <label>POKEMON TITLE</label>
+              <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder="Auth Refactor (optional)" autoFocus />
             </div>
             <div className="pkmn-field">
               <label>COMMAND</label>

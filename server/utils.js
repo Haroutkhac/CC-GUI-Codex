@@ -1,5 +1,11 @@
 // Shared utilities
 
+import { execFile } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import crypto from 'crypto';
+
 const DEFAULT_PROTECTED_AGENT_COMMANDS = ['codex', 'openai'];
 
 export function parseBoolean(value, defaultValue = false) {
@@ -29,7 +35,7 @@ export function getProtectedAgentCommands(env = process.env) {
 }
 
 export function getDefaultSessionCommand(env = process.env) {
-  return String(env.DEFAULT_SESSION_COMMAND || 'claude').trim() || 'claude';
+  return String(env.DEFAULT_SESSION_COMMAND || 'codex').trim() || 'codex';
 }
 
 export function classifyCommand(command, env = process.env) {
@@ -101,20 +107,18 @@ export function buildSafeModeConfig(env = process.env) {
 // Strip ANSI escape sequences from terminal output
 export function stripAnsi(str) {
   return str
-    .replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '')   // CSI sequences (colors, cursor)
-    .replace(/\x1b\][^\x07]*\x07/g, '')        // OSC sequences (title, hyperlinks)
-    .replace(/\x1b\[\?[0-9;]*[a-zA-Z]/g, '')   // Private mode sequences
-    .replace(/\x1b[()][A-Z0-9]/g, '')           // Character set selection
-    .replace(/\x1b=/g, '')                       // Application keypad
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '') // Control chars (keep \n \r \t)
+    .replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, '') // OSC sequences (BEL or ST terminated)
+    .replace(/\x1b\[[0-9;?><$]*[a-zA-Z]/g, '')           // CSI + private/query mode sequences
+    .replace(/\x1b[()][A-Z0-9]/g, '')                     // Character set selection
+    .replace(/\x1b[=M]/g, '')                             // Application keypad / reverse index
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '')    // Control chars (keep \n \r \t)
     .trim();
 }
 
-// Extract OSC (Operating System Command) sequences before ANSI stripping
-// These are \x1b]0;...\x07 sequences that set the terminal title
+// Extract OSC 0 (window title) sequences before ANSI stripping
 export function extractOSC(str) {
   const matches = [];
-  const re = /\x1b\]0;([^\x07]*)\x07/g;
+  const re = /\x1b\]0;([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
   let match;
   while ((match = re.exec(str)) !== null) {
     matches.push(match[1]);
@@ -122,10 +126,89 @@ export function extractOSC(str) {
   return matches;
 }
 
+// Extract Codex OSC 7501 state sequences: \x1b]7501;state=<state>[:key=val...](\x07|\x1b\)
+export function extractCodexStates(str) {
+  const states = [];
+  const re = /\x1b\]7501;([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
+  let match;
+  while ((match = re.exec(str)) !== null) {
+    const raw = match[1];
+    const fields = {};
+    for (const part of raw.split(':')) {
+      const eq = part.indexOf('=');
+      if (eq > 0) {
+        fields[part.slice(0, eq)] = part.slice(eq + 1);
+      }
+    }
+    if (fields.state) states.push(fields);
+  }
+  return states;
+}
+
+/**
+ * Run a one-shot non-interactive LLM prompt via local Codex CLI (fallback to Claude CLI).
+ * Used for session summaries and PR title/body generation.
+ */
+export function runAgentTextPrompt(prompt, { timeoutMs = 45000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const outFile = path.join(
+      os.tmpdir(),
+      `cc-gui-llm-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.txt`,
+    );
+    const home = os.homedir();
+    const env = {
+      ...process.env,
+      PATH: [`${home}/.local/bin`, '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH].filter(Boolean).join(':'),
+    };
+
+    const cleanup = () => {
+      fs.promises.unlink(outFile).catch(() => {});
+    };
+
+    const child = execFile(
+      'codex',
+      [
+        'exec',
+        '--ephemeral',
+        '--skip-git-repo-check',
+        '--no-subagents',
+        '--no-read-memories',
+        '--effort', 'low',
+        '-C', os.tmpdir(),
+        '-o', outFile,
+        prompt,
+      ],
+      { timeout: timeoutMs, maxBuffer: 1024 * 1024, env },
+      async (err, stdout) => {
+        if (!err) {
+          try {
+            const text = await fs.promises.readFile(outFile, 'utf8');
+            cleanup();
+            return resolve(text.trim());
+          } catch {
+            cleanup();
+            return resolve((stdout || '').trim());
+          }
+        }
+        cleanup();
+        // Fallback to claude -p if codex exec fails
+        execFile(
+          'claude',
+          ['-p', prompt, '--output-format', 'text'],
+          { timeout: timeoutMs, maxBuffer: 1024 * 512, env },
+          (claudeErr, claudeOut) => {
+            if (claudeErr) reject(err);
+            else resolve((claudeOut || '').trim());
+          },
+        );
+      },
+    );
+    child.stdin?.end();
+  });
+}
+
 // Claude Code terminal title prefixes (from screens/REPL.tsx)
-// When Claude is busy, the title animates between these two braille chars (960ms interval)
 export const TITLE_BUSY_PREFIXES = ['⠂', '⠐'];
-// When Claude is idle/waiting, the title uses this static prefix
 export const TITLE_IDLE_PREFIX = '✳';
 
 // Capitalize the first letter of a string

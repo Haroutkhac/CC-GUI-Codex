@@ -1,6 +1,6 @@
 import {
   drawPlayer, drawPokemonWithStatus, drawTable, drawFloorTile, drawWallTile,
-  drawBookshelf, drawPlant, drawRug, drawLabel, drawPokemonName,
+  drawBookshelf, drawPlant, drawRug, drawLabel, drawPokemonName, measurePokemonName,
   drawDoormat, drawSign,
 } from './sprites.js';
 
@@ -70,6 +70,8 @@ export class GameEngine {
     // Interaction
     this.nearbyNPC = null;
     this.nearbyTable = null;
+    this.hoveredNPCId = null;
+    this.npcLabelBoxes = [];
     this.onInteract = null;
     this.onTableInteract = null;
     this.onDeleteTable = null;
@@ -320,28 +322,54 @@ export class GameEngine {
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
 
+    const hitTestNPC = (worldPxX, worldPxY, worldTileX, worldTileY) => {
+      // Check rendered title nameplate bounding boxes first (easy click target)
+      for (let i = this.npcLabelBoxes.length - 1; i >= 0; i--) {
+        const b = this.npcLabelBoxes[i];
+        if (worldPxX >= b.x && worldPxX <= b.x + b.w && worldPxY >= b.y && worldPxY <= b.y + b.h) {
+          return this.npcPositions.find(n => n.sessionId === b.sessionId) || null;
+        }
+      }
+      // Check sprite tile bounds (tight 0.68 radius around tile center so neighboring sprites never steal clicks)
+      let closest = null;
+      let bestDist = Infinity;
+      for (const npc of this.npcPositions) {
+        const dx = worldTileX - (npc.x + 0.5);
+        const dy = worldTileY - (npc.y + 0.5);
+        if (Math.abs(dx) <= 0.68 && Math.abs(dy) <= 0.68) {
+          const d = dx * dx + dy * dy;
+          if (d < bestDist) {
+            bestDist = d;
+            closest = npc;
+          }
+        }
+      }
+      return closest;
+    };
+
     // Click/tap interactions
     const handlePointer = (e) => {
       if (this.inputPaused) return;
       const rect = this.canvas.getBoundingClientRect();
       const px = (e.clientX ?? e.touches?.[0]?.clientX) - rect.left;
       const py = (e.clientY ?? e.touches?.[0]?.clientY) - rect.top;
-      if (px === undefined) return;
+      if (px === undefined || Number.isNaN(px)) return;
 
-      const worldX = (px + this.camera.x) / this.tileSize;
-      const worldY = (py + this.camera.y) / this.tileSize;
+      const worldPxX = px + this.camera.x;
+      const worldPxY = py + this.camera.y;
+      const worldX = worldPxX / this.tileSize;
+      const worldY = worldPxY / this.tileSize;
 
-      // Check NPC click
-      for (const npc of this.npcPositions) {
-        if (Math.abs(worldX - npc.x - 0.5) < 1 && Math.abs(worldY - npc.y - 0.5) < 1) {
-          this.onInteract?.(npc.sessionId);
-          return;
-        }
+      // Check NPC / title nameplate click
+      const clickedNPC = hitTestNPC(worldPxX, worldPxY, worldX, worldY);
+      if (clickedNPC) {
+        this.onInteract?.(clickedNPC.sessionId);
+        return;
       }
 
-      // Check table click
+      // Check table click (including its center nameplate)
       for (const table of this.tablePositions) {
-        if (Math.abs(worldX - table.x - 0.5) < 1 && Math.abs(worldY - table.y - 0.5) < 1) {
+        if (Math.abs(worldX - (table.x + 0.5)) <= 0.85 && Math.abs(worldY - (table.y + 0.5)) <= 0.85) {
           this.onTableInteract?.(table.projectId);
           return;
         }
@@ -351,7 +379,29 @@ export class GameEngine {
       this._clickTarget = { x: Math.floor(worldX), y: Math.floor(worldY) };
     };
 
+    const handleMouseMove = (e) => {
+      if (this.inputPaused) {
+        this.hoveredNPCId = null;
+        return;
+      }
+      const rect = this.canvas.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      const worldPxX = px + this.camera.x;
+      const worldPxY = py + this.camera.y;
+      const worldX = worldPxX / this.tileSize;
+      const worldY = worldPxY / this.tileSize;
+      const hovered = hitTestNPC(worldPxX, worldPxY, worldX, worldY);
+      this.hoveredNPCId = hovered ? hovered.sessionId : null;
+    };
+
+    const handleMouseLeave = () => {
+      this.hoveredNPCId = null;
+    };
+
     this.canvas.addEventListener('click', handlePointer);
+    this.canvas.addEventListener('mousemove', handleMouseMove);
+    this.canvas.addEventListener('mouseleave', handleMouseLeave);
     const handleTouch = (e) => { e.preventDefault(); handlePointer(e); };
     this.canvas.addEventListener('touchstart', handleTouch, { passive: false });
 
@@ -359,6 +409,8 @@ export class GameEngine {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       this.canvas.removeEventListener('click', handlePointer);
+      this.canvas.removeEventListener('mousemove', handleMouseMove);
+      this.canvas.removeEventListener('mouseleave', handleMouseLeave);
       this.canvas.removeEventListener('touchstart', handleTouch);
     };
   }
@@ -477,19 +529,24 @@ export class GameEngine {
       }
     }
 
-    // Camera - snap to player, smooth follow
-    const canvasW = this.canvas.width;
-    const canvasH = this.canvas.height;
-    const targetCamX = p.pixelX * this.tileSize - canvasW / 2 + this.tileSize / 2;
-    const targetCamY = p.pixelY * this.tileSize - canvasH / 2 + this.tileSize / 2;
+    // Camera - snap to player, smooth follow (center in visible map area left of sidebar)
+    const sidebarReserve = this.canvas.width > 900 ? 320 : 0;
+    const viewW = Math.max(320, this.canvas.width - sidebarReserve);
+    const viewH = this.canvas.height;
+    const targetCamX = p.pixelX * this.tileSize - viewW / 2 + this.tileSize / 2;
+    const targetCamY = p.pixelY * this.tileSize - viewH / 2 + this.tileSize / 2;
 
     this.camera.x += (targetCamX - this.camera.x) * 0.15;
     this.camera.y += (targetCamY - this.camera.y) * 0.15;
 
     const worldW = this.mapWidth * this.tileSize;
     const worldH = this.mapHeight * this.tileSize;
-    this.camera.x = Math.max(0, Math.min(worldW - canvasW, this.camera.x));
-    this.camera.y = Math.max(0, Math.min(worldH - canvasH, this.camera.y));
+    this.camera.x = worldW > viewW
+      ? Math.max(0, Math.min(worldW - viewW, this.camera.x))
+      : Math.round((worldW - viewW) / 2);
+    this.camera.y = worldH > viewH
+      ? Math.max(0, Math.min(worldH - viewH, this.camera.y))
+      : Math.round((worldH - viewH) / 2);
   }
 
   render() {
@@ -569,7 +626,8 @@ export class GameEngine {
       }
     }
 
-    // Project name labels below rugs
+    // Project name labels on tables
+    const tableBoxes = [];
     if (this.tablePositions.length > 0) {
       const fontSize = 3 * s;
       const pad = 2 * s;
@@ -580,7 +638,6 @@ export class GameEngine {
       ctx.textBaseline = 'middle';
       for (const table of this.tablePositions) {
         const label = table.name || 'Project';
-        // Cache measureText result per label
         if (!this._labelWidths) this._labelWidths = {};
         if (this._labelWidths[label] === undefined) {
           this._labelWidths[label] = ctx.measureText(label).width;
@@ -589,12 +646,17 @@ export class GameEngine {
         const px = table.x * tileSize;
         const py = table.y * tileSize;
         const cx = px + tileSize / 2;
-        // Centered on the table tile
         const cy = py + tileSize / 2;
-        ctx.fillStyle = table.pathMissing ? 'rgba(192, 64, 64, 0.9)' : 'rgba(56, 56, 56, 0.85)';
-        ctx.fillRect(Math.round(cx - lw / 2), Math.round(cy - lh / 2), Math.round(lw), Math.round(lh));
+        const rx = Math.round(cx - lw / 2);
+        const ry = Math.round(cy - lh / 2);
+        tableBoxes.push({ x: rx, y: ry, w: Math.round(lw), h: Math.round(lh) });
+        ctx.fillStyle = table.pathMissing ? 'rgba(192, 64, 64, 0.92)' : 'rgba(40, 40, 48, 0.9)';
+        ctx.fillRect(rx, ry, Math.round(lw), Math.round(lh));
+        ctx.strokeStyle = '#F8F8F0';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(rx + 0.5, ry + 0.5, Math.round(lw) - 1, Math.round(lh) - 1);
         ctx.fillStyle = '#F8F8F0';
-        ctx.fillText(label, cx, cy);
+        ctx.fillText(label, cx, cy + 0.5);
       }
       ctx.restore();
 
@@ -626,15 +688,112 @@ export class GameEngine {
       }
     }
 
+    // Pokémon title nameplates on every Pokémon (drawn last in world space with exact 2D overlap avoidance)
+    this.npcLabelBoxes = [];
+    if (this.npcPositions.length > 0) {
+      const spriteObstacles = this.npcPositions.map((n) => ({
+        sessionId: n.sessionId,
+        x: n.x * tileSize + 2 * s,
+        y: n.y * tileSize + 2 * s,
+        w: tileSize - 4 * s,
+        h: tileSize - 2 * s,
+      }));
+      const placedBoxes = [...tableBoxes];
+
+      const intersectArea = (a, b, pad = 3) => {
+        const ox = Math.min(a.x + a.w + pad, b.x + b.w + pad) - Math.max(a.x - pad, b.x - pad);
+        const oy = Math.min(a.y + a.h + pad, b.y + b.h + pad) - Math.max(a.y - pad, b.y - pad);
+        return ox > 0 && oy > 0 ? ox * oy : 0;
+      };
+
+      // Render non-highlighted first, then hovered/nearby last so the focused Pokémon nameplate sits cleanly on top
+      const orderedNPCs = [...this.npcPositions].sort((a, b) => {
+        const aFocus = (a.sessionId === this.hoveredNPCId || a.sessionId === this.nearbyNPC?.sessionId) ? 1 : 0;
+        const bFocus = (b.sessionId === this.hoveredNPCId || b.sessionId === this.nearbyNPC?.sessionId) ? 1 : 0;
+        if (aFocus !== bFocus) return aFocus - bFocus;
+        if (a.y !== b.y) return a.y - b.y;
+        return a.x - b.x;
+      });
+
+      for (const npc of orderedNPCs) {
+        const cx = npc.x * tileSize + tileSize / 2;
+        const highlighted = npc.sessionId === this.hoveredNPCId || npc.sessionId === this.nearbyNPC?.sessionId;
+        const { w, h } = measurePokemonName(ctx, npc.name, npc.starter, s, { highlighted });
+
+        const aboveY = npc.y * tileSize - h - Math.round(2 * s);
+        const belowY = (npc.y + 1) * tileSize + Math.round(1.5 * s);
+        const primaryY = npc.labelSide === "above" ? aboveY : belowY;
+        const secondaryY = npc.labelSide === "above" ? belowY : aboveY;
+        const stepY = h + Math.round(2 * s);
+        const shiftX = Math.round(w * 0.48);
+
+        const candidates = [
+          { cx, y: primaryY, penalty: 0 },
+          { cx: cx - shiftX, y: primaryY, penalty: 18 },
+          { cx: cx + shiftX, y: primaryY, penalty: 18 },
+          { cx, y: secondaryY, penalty: 30 },
+          { cx, y: npc.labelSide === "above" ? primaryY - stepY : primaryY + stepY, penalty: 38 },
+          { cx: cx - shiftX, y: npc.labelSide === "above" ? primaryY - stepY : primaryY + stepY, penalty: 50 },
+          { cx: cx + shiftX, y: npc.labelSide === "above" ? primaryY - stepY : primaryY + stepY, penalty: 50 },
+          { cx: cx - shiftX, y: secondaryY, penalty: 55 },
+          { cx: cx + shiftX, y: secondaryY, penalty: 55 },
+        ];
+
+        let best = candidates[0];
+        let bestScore = Infinity;
+        const worldMaxX = this.mapWidth * tileSize - 4;
+        const worldMaxY = this.mapHeight * tileSize - 4;
+
+        for (const cand of candidates) {
+          const clampedCx = Math.max(w / 2 + 4, Math.min(worldMaxX - w / 2, cand.cx));
+          const clampedY = Math.max(4, Math.min(worldMaxY - h, cand.y));
+          const rect = { x: Math.round(clampedCx - w / 2), y: Math.round(clampedY), w, h };
+
+          let overlapPenalty = 0;
+          for (const b of placedBoxes) {
+            overlapPenalty += intersectArea(rect, b, 3) * 10;
+          }
+          for (const sp of spriteObstacles) {
+            if (sp.sessionId === npc.sessionId) continue;
+            overlapPenalty += intersectArea(rect, sp, 1) * 4;
+          }
+
+          const score = overlapPenalty + cand.penalty;
+          if (score < bestScore) {
+            bestScore = score;
+            best = { cx: clampedCx, y: clampedY };
+            if (score === 0) break;
+          }
+        }
+
+        const anchorY = best.y < npc.y * tileSize + tileSize / 2
+          ? npc.y * tileSize + 2 * s
+          : (npc.y + 1) * tileSize - 2 * s;
+
+        const box = drawPokemonName(
+          ctx,
+          best.cx,
+          best.y,
+          npc.name,
+          npc.starter,
+          npc.status,
+          s,
+          { highlighted, anchorX: cx, anchorY },
+        );
+        placedBoxes.push(box);
+        this.npcLabelBoxes.push({ ...box, sessionId: npc.sessionId });
+      }
+    }
+
     ctx.restore();
 
     // Interaction prompt (Pokemon-style bottom bar)
     if (this.nearbyNPC && this.nearbyTable) {
-      this.drawPromptBox(`ENTER talk  |  SPACE table  |  C spawn  |  X release`);
+      this.drawPromptBox(`ENTER talk (${this.nearbyNPC.name || this.nearbyNPC.starter})  |  SPACE table  |  C spawn  |  X release`);
     } else if (this.nearbyNPC) {
-      this.drawPromptBox(`ENTER talk  |  X release  ${this.nearbyNPC.name}`);
+      this.drawPromptBox(`ENTER talk  |  X release  —  ${this.nearbyNPC.name || this.nearbyNPC.starter}`);
     } else if (this.nearbyTable) {
-      this.drawPromptBox(`ENTER / SPACE open  |  C spawn  ${this.nearbyTable.name}`);
+      this.drawPromptBox(`ENTER / SPACE open  |  C spawn  —  ${this.nearbyTable.name}`);
     }
   }
 
@@ -642,10 +801,12 @@ export class GameEngine {
     const { ctx, canvas } = this;
     ctx.imageSmoothingEnabled = true;
 
+    const sidebarReserve = canvas.width > 900 ? 320 : 0;
+    const availW = Math.max(280, canvas.width - sidebarReserve);
     const padding = 12;
-    const fontSize = 10;
+    const fontSize = availW < 520 ? 8 : 10;
     const boxH = fontSize + padding * 2;
-    const boxW = canvas.width - 32;
+    const boxW = availW - 32;
     const x = 16;
     const y = canvas.height - boxH - 16;
 
@@ -711,6 +872,35 @@ export class GameEngine {
       }
     };
     requestAnimationFrame(tryStart);
+  }
+
+  walkToProject(projectId) {
+    const table = this.tablePositions.find(t => t.projectId === projectId);
+    if (!table) return;
+    // Pick nearest walkable tile around the table (prefer directly below table)
+    const candidates = [
+      { x: table.x, y: table.y + 1 },
+      { x: table.x + 1, y: table.y + 1 },
+      { x: table.x - 1, y: table.y + 1 },
+      { x: table.x, y: table.y - 1 },
+      { x: table.x + 1, y: table.y },
+      { x: table.x - 1, y: table.y },
+      { x: table.x, y: table.y + 2 },
+    ];
+    for (const c of candidates) {
+      if (this.isWalkable(c.x, c.y)) {
+        this.player.tileX = c.x;
+        this.player.tileY = c.y;
+        this.player.pixelX = c.x;
+        this.player.pixelY = c.y;
+        this.player.targetX = c.x;
+        this.player.targetY = c.y;
+        this.player.moving = false;
+        this.player.direction = c.y > table.y ? 'up' : c.y < table.y ? 'down' : c.x > table.x ? 'left' : 'right';
+        this._clickTarget = null;
+        return;
+      }
+    }
   }
 
   stop() { this.running = false; }

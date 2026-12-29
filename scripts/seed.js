@@ -1,39 +1,48 @@
 // Seed script: creates one project per region with 3 sessions each
-// Run: node seed.js
+// Run: node scripts/seed.js
 
-const REGIONS = [
-  { name: 'Kanto', starters: ['Bulbasaur', 'Charmander', 'Squirtle'] },
-  { name: 'Johto', starters: ['Chikorita', 'Cyndaquil', 'Totodile'] },
-  { name: 'Hoenn', starters: ['Treecko', 'Torchic', 'Mudkip'] },
-  { name: 'Sinnoh', starters: ['Turtwig', 'Chimchar', 'Piplup'] },
-  { name: 'Unova', starters: ['Snivy', 'Tepig', 'Oshawott'] },
-  { name: 'Kalos', starters: ['Chespin', 'Fennekin', 'Froakie'] },
-  { name: 'Alola', starters: ['Rowlet', 'Litten', 'Popplio'] },
-  { name: 'Galar', starters: ['Grookey', 'Scorbunny', 'Sobble'] },
-];
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { REGIONS, capitalize } from '../shared/constants.js';
 
-const BASE = 'http://localhost:3456';
+const BASE = 'http://127.0.0.1:3456';
+
+function loadToken() {
+  try {
+    return fs.readFileSync(path.join(os.homedir(), '.cc-gui', 'auth-token'), 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
 
 async function seed() {
+  const token = loadToken();
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+
   for (const region of REGIONS) {
     console.log(`Creating ${region.name} project...`);
     const res = await fetch(`${BASE}/api/projects`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ name: region.name, path: process.env.HOME || '/tmp' }),
     });
     const project = await res.json();
 
     for (const starter of region.starters) {
-      console.log(`  Adding ${starter}...`);
+      const title = capitalize(starter);
+      console.log(`  Adding ${title}...`);
       await fetch(`${BASE}/api/sessions`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId: project.id, name: starter, command: 'claude' }),
+        headers,
+        body: JSON.stringify({ projectId: project.id, name: title, command: 'codex' }),
       });
     }
   }
-  console.log('\nDone! All 8 regions with 24 Pokemon created.');
+  console.log('\nDone! All 8 regions with 24 Codex Pokemon created.');
   console.log('Open http://localhost:5173 to see them.');
 }
 

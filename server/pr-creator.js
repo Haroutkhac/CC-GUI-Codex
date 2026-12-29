@@ -1,8 +1,7 @@
 // PRCreator: rebase, push, and create GitHub PRs for session branches.
 
 import './types.js';
-import { execFile } from 'child_process';
-import { capitalize } from './utils.js';
+import { capitalize, runAgentTextPrompt } from './utils.js';
 
 const CALL_TIMEOUT_MS = 60000;
 
@@ -184,15 +183,6 @@ Respond ONLY with JSON:`;
   }
 
   _callClaude(prompt) {
-    return new Promise((resolve, reject) => {
-      execFile('claude', ['-p', prompt, '--output-format', 'text'], {
-        timeout: CALL_TIMEOUT_MS,
-        maxBuffer: 1024 * 512,
-        env: { ...process.env },
-      }, (err, stdout) => {
-        if (err) reject(err);
-        else resolve(stdout?.trim() || '');
-      });
-    });
+    return runAgentTextPrompt(prompt, { timeoutMs: CALL_TIMEOUT_MS });
   }
 }

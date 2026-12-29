@@ -51,8 +51,10 @@ export default function TerminalOverlay({
   sessionId,
   visible = true,
   sessionName,
+  starterName,
   projectName,
   branch,
+  onRenameSession,
   sessionType,
   baseCommand,
   unsafeCommand,
@@ -70,6 +72,13 @@ export default function TerminalOverlay({
   const termRef = useRef(null);
   const mobileInputRef = useRef(null);
   const [gitMenuOpen, setGitMenuOpen] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(sessionName || "");
+
+  useEffect(() => {
+    setTitleDraft(sessionName || "");
+    setEditingTitle(false);
+  }, [sessionId, sessionName]);
   const isMobile = 'ontouchstart' in window;
 
   const { termRef: xtermRef, fitAddonRef } = useTerminalSession({
@@ -163,7 +172,47 @@ export default function TerminalOverlay({
       <div className="terminal-header">
         <div className="terminal-title">
           <span className="terminal-dot green" />
-          <span>{sessionName || 'Terminal'}</span>
+          {editingTitle ? (
+            <input
+              className="terminal-title-input"
+              value={titleDraft}
+              autoFocus
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={() => {
+                const next = titleDraft.trim();
+                if (next && next !== sessionName) onRenameSession?.(sessionId, next);
+                setEditingTitle(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  const next = titleDraft.trim();
+                  if (next && next !== sessionName) onRenameSession?.(sessionId, next);
+                  setEditingTitle(false);
+                  xtermRef.current?.focus();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setTitleDraft(sessionName || '');
+                  setEditingTitle(false);
+                  xtermRef.current?.focus();
+                }
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              className="terminal-title-btn"
+              title="Click to rename Pokemon title"
+              onClick={() => { setTitleDraft(sessionName || ''); setEditingTitle(true); }}
+            >
+              <span>{sessionName || 'Terminal'}</span>
+              <span className="terminal-title-edit-icon">✎</span>
+            </button>
+          )}
+          {starterName && (
+            <span className="terminal-pos" style={{ textTransform: 'capitalize' }}>{starterName}</span>
+          )}
           {totalSessions > 1 && (
             <span className="terminal-pos">{currentIdx + 1}/{totalSessions}</span>
           )}

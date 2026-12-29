@@ -3,13 +3,35 @@ import pty from 'node-pty';
 import os from 'os';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { SCROLLBACK_LIMIT } from './utils.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const shell = os.platform() === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/zsh';
 const SCROLLBACK_SAVE_INTERVAL = 5000; // debounce disk writes to every 5s
 
+function ensureNodePtySpawnHelperExecutable() {
+  if (os.platform() === 'win32') return;
+  const prebuildsDir = path.join(__dirname, '..', 'node_modules', 'node-pty', 'prebuilds');
+  try {
+    if (!fs.existsSync(prebuildsDir)) return;
+    for (const entry of fs.readdirSync(prebuildsDir)) {
+      const helperPath = path.join(prebuildsDir, entry, 'spawn-helper');
+      if (fs.existsSync(helperPath)) {
+        const mode = fs.statSync(helperPath).mode;
+        if ((mode & 0o111) === 0) {
+          fs.chmodSync(helperPath, mode | 0o755);
+        }
+      }
+    }
+  } catch {
+    // Non-fatal best effort
+  }
+}
+
 export class TerminalManager {
   constructor({ dataDir } = {}) {
+    ensureNodePtySpawnHelperExecutable();
     this.terminals = new Map(); // sessionId -> { pty, scrollback, saveTimer }
     this.deadScrollback = new Map(); // sessionId -> scrollback (preserved after exit)
     this.scrollbackDir = dataDir ? path.join(dataDir, 'scrollback') : null;
@@ -27,7 +49,7 @@ export class TerminalManager {
     if (!filePath) return;
     try {
       await fs.promises.writeFile(filePath, scrollback);
-    } catch (e) {
+    } catch {
       // Non-fatal — disk persistence is best-effort
     }
   }
@@ -37,8 +59,7 @@ export class TerminalManager {
     if (!filePath) return null;
     try {
       return await fs.promises.readFile(filePath, 'utf-8');
-    } catch (e) {
-      // Non-fatal — file may not exist
+    } catch {
       return null;
     }
   }
@@ -48,8 +69,8 @@ export class TerminalManager {
     if (!filePath) return;
     try {
       await fs.promises.unlink(filePath);
-    } catch (e) {
-      // Non-fatal — file may not exist
+    } catch {
+      // Non-fatal
     }
   }
 
@@ -62,23 +83,25 @@ export class TerminalManager {
   create(sessionId, command, args = [], options = {}) {
     const { cwd, onData, onExit } = options;
 
-    const home = process.env.HOME || '/Users/' + process.env.USER;
+    const home = process.env.HOME || os.homedir();
     const extraPaths = [
       `${home}/.local/bin`,
+      `${home}/.bun/bin`,
       `${home}/.npm-global/bin`,
+      '/opt/homebrew/bin',
       '/usr/local/bin',
     ];
     const env = {
       ...process.env,
       TERM: 'xterm-256color',
-      PATH: [...extraPaths, process.env.PATH].join(':'),
+      PATH: [...extraPaths, process.env.PATH].filter(Boolean).join(':'),
     };
 
     const ptyProcess = pty.spawn(command || shell, args, {
       name: 'xterm-256color',
       cols: 120,
       rows: 30,
-      cwd: cwd || process.env.HOME,
+      cwd: cwd || home,
       env,
     });
 
@@ -105,13 +128,10 @@ export class TerminalManager {
     });
 
     ptyProcess.onExit(({ exitCode }) => {
-      // Flush any pending save and do a final write
       if (entry.saveTimer) clearTimeout(entry.saveTimer);
       this._saveScrollbackToDisk(sessionId, entry.scrollback).catch(() => {});
 
-      // Preserve scrollback so re-attaching shows previous output
       this.deadScrollback.set(sessionId, entry.scrollback);
-      // Cap dead scrollback entries to prevent unbounded memory growth
       if (this.deadScrollback.size > 50) {
         const oldest = this.deadScrollback.keys().next().value;
         this.deadScrollback.delete(oldest);
@@ -128,10 +148,6 @@ export class TerminalManager {
     return this.terminals.get(sessionId);
   }
 
-  /**
-   * @param {string} sessionId
-   * @param {string} data
-   */
   write(sessionId, data) {
     const entry = this.terminals.get(sessionId);
     if (entry) {
@@ -144,16 +160,12 @@ export class TerminalManager {
     if (entry) {
       try {
         entry.pty.resize(cols, rows);
-      } catch (e) {
+      } catch {
         // Ignore resize errors
       }
     }
   }
 
-  /**
-   * @param {string} sessionId
-   * @returns {Promise<string|null>}
-   */
   async getScrollback(sessionId) {
     const entry = this.terminals.get(sessionId);
     if (entry) return entry.scrollback;
@@ -168,7 +180,7 @@ export class TerminalManager {
       if (entry.saveTimer) clearTimeout(entry.saveTimer);
       try {
         entry.pty.kill();
-      } catch (e) {
+      } catch {
         // Already dead
       }
       this.terminals.delete(sessionId);

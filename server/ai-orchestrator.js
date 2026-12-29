@@ -202,7 +202,7 @@ export class AIOrchestrator {
       coordinationEnabled: this.coordinator.coordinationEnabled,
       safeMode: !!this.safeModeConfig.safeMode,
       protectedAgentCommands: this.safeModeConfig.protectedAgentCommands || [],
-      defaultSessionCommand: this.safeModeConfig.defaultSessionCommand || 'claude',
+      defaultSessionCommand: this.safeModeConfig.defaultSessionCommand || 'codex',
       summaryCount: Object.keys(this.summarizer.summaries).length,
       pendingCount: this.summarizer.pendingSessions.size,
       processing: this.summarizer._processing,

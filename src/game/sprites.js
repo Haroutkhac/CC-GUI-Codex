@@ -2058,10 +2058,10 @@ export function drawSign(ctx, x, y, s) {
   ctx.fillRect(x+2*s, y+11*s, 12*s, 1*s);
   ctx.fillRect(x+2*s, y+2*s, 1*s, 10*s);
   ctx.fillRect(x+13*s, y+2*s, 1*s, 10*s);
-  // "CC" text
+  // "CDX" text
   ctx.fillStyle = '#3060A0';
-  ctx.font = `${4*s}px "Press Start 2P", monospace`;
-  ctx.fillText('CC', x+4*s, y+8*s);
+  ctx.font = `${3*s}px "Press Start 2P", monospace`;
+  ctx.fillText('CDX', x+3.5*s, y+8.5*s);
 }
 
 // === LABELS ===
@@ -2082,50 +2082,151 @@ export function drawLabel(ctx, x, y, text, scale = 1) {
   ctx.imageSmoothingEnabled = false;
 }
 
-// Returns { x, y, w, h } bounding box so engine can check overlaps
-export function drawPokemonName(ctx, x, y, name, starterName, status, scale = 1) {
+export function measurePokemonName(ctx, name, starterName, scale = 1, options = {}) {
+  const { highlighted = false } = options;
+  const rawTitle = (name || "").trim();
+  const prettyStarter = starterName
+    ? starterName.charAt(0).toUpperCase() + starterName.slice(1)
+    : "Pokemon";
+  const primaryRaw = rawTitle || prettyStarter;
+  const maxChars = highlighted ? 24 : 14;
+  const titleText = primaryRaw.length > maxChars
+    ? primaryRaw.slice(0, maxChars - 1) + "…"
+    : primaryRaw;
+
+  const showSpeciesSub = Boolean(rawTitle && rawTitle.toLowerCase() !== prettyStarter.toLowerCase());
+  const titleFontSize = Math.max(6, Math.round(2.4 * scale));
+  const subFontSize = Math.max(5, Math.round(1.8 * scale));
+
+  ctx.save();
+  ctx.font = `${titleFontSize}px "Press Start 2P", monospace`;
+  const titleWidth = ctx.measureText(titleText).width;
+
+  let subWidth = 0;
+  if (showSpeciesSub) {
+    ctx.font = `${subFontSize}px "Press Start 2P", monospace`;
+    subWidth = ctx.measureText(prettyStarter.toUpperCase()).width;
+  }
+  ctx.restore();
+
+  const padX = Math.max(4, Math.round(1.8 * scale));
+  const padY = Math.max(3, Math.round(1.3 * scale));
+  const dotR = Math.max(2.2, 1.25 * scale);
+  const dotGap = Math.max(4, Math.round(1.8 * scale));
+  const lineGap = showSpeciesSub ? Math.max(2, Math.round(0.8 * scale)) : 0;
+
+  const contentW = Math.max(dotR * 2 + dotGap + titleWidth, subWidth);
+  const w = Math.round(contentW + padX * 2);
+  const h = Math.round(
+    padY * 2 + titleFontSize + (showSpeciesSub ? lineGap + subFontSize : 0),
+  );
+
+  return {
+    w,
+    h,
+    padX,
+    padY,
+    dotR,
+    dotGap,
+    lineGap,
+    titleFontSize,
+    subFontSize,
+    titleText,
+    prettyStarter,
+    showSpeciesSub,
+  };
+}
+
+// Returns { x, y, w, h } bounding box so engine can check overlaps & clicks
+export function drawPokemonName(ctx, x, y, name, starterName, status, scale = 1, options = {}) {
+  const { highlighted = false, anchorX = x, anchorY = null } = options;
+  ctx.save();
   ctx.imageSmoothingEnabled = true;
-  const fontSize = Math.max(4, 3.5 * scale);
-  ctx.font = `${fontSize}px "Press Start 2P", monospace`;
 
   const statusColors = {
-    idle: '#808080',
-    active: '#3060A0',
-    working: '#40A048',
-    waiting: '#D8A020',
-    completed: '#2ECC71',
-    exited: '#C04040',
+    idle: "#808080",
+    active: "#3060A0",
+    working: "#40A048",
+    waiting: "#D8A020",
+    completed: "#2ECC71",
+    exited: "#C04040",
   };
 
   const color = statusColors[status] || statusColors.idle;
-  const displayName = name.length > 7 ? name.slice(0, 6) + '..' : name;
-  const metrics = ctx.measureText(displayName);
-  const padding = 2 * scale;
-  const w = metrics.width + padding * 2 + 6 * scale; // extra room for dot
-  const h = fontSize + padding * 2;
+  const metrics = measurePokemonName(ctx, name, starterName, scale, { highlighted });
+  const {
+    w,
+    h,
+    padX,
+    padY,
+    dotR,
+    dotGap,
+    lineGap,
+    titleFontSize,
+    subFontSize,
+    titleText,
+    prettyStarter,
+    showSpeciesSub,
+  } = metrics;
 
-  const bx = x - w / 2;
-  const by = y;
+  const bx = Math.round(x - w / 2);
+  const by = Math.round(y);
 
-  // Semi-transparent background
-  ctx.fillStyle = 'rgba(248,248,240,0.85)';
+  // Subtle connector tick when label was nudged away from sprite center
+  if (anchorY !== null && (Math.abs(x - anchorX) > 6 || Math.abs((by + h / 2) - anchorY) > 22 * scale)) {
+    const startY = anchorY < by ? by : by + h;
+    const clampedStartX = Math.max(bx + 4, Math.min(bx + w - 4, x));
+    ctx.strokeStyle = highlighted ? "rgba(48, 96, 160, 0.75)" : "rgba(56, 56, 56, 0.5)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(clampedStartX, startY);
+    ctx.lineTo(anchorX, anchorY);
+    ctx.stroke();
+  }
+
+  // Drop shadow
+  ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+  ctx.fillRect(bx + 2, by + 2, w, h);
+
+  // Plate background
+  ctx.fillStyle = status === "waiting"
+    ? "rgba(255, 248, 220, 0.96)"
+    : highlighted
+      ? "rgba(248, 248, 240, 0.99)"
+      : "rgba(248, 248, 240, 0.93)";
   ctx.fillRect(bx, by, w, h);
-  ctx.strokeStyle = '#C0B8A0';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(bx, by, w, h);
 
-  // Status dot
+  // Crisp pixel border
+  ctx.strokeStyle = status === "waiting"
+    ? "#C08800"
+    : highlighted
+      ? "#3060A0"
+      : "#383838";
+  ctx.lineWidth = highlighted || status === "waiting" ? 2 : 1.5;
+  ctx.strokeRect(bx + 0.5, by + 0.5, w - 1, h - 1);
+
+  // Status dot + title line
+  const line1Cy = by + padY + titleFontSize / 2;
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.arc(bx + padding + 2 * scale, by + h / 2, 2 * scale, 0, Math.PI * 2);
+  ctx.arc(bx + padX + dotR, line1Cy, dotR, 0, Math.PI * 2);
   ctx.fill();
 
-  // Text
-  ctx.fillStyle = '#505050';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(displayName, bx + padding + 5 * scale, by + h / 2);
-  ctx.textAlign = 'start';
+  ctx.font = `${titleFontSize}px "Press Start 2P", monospace`;
+  ctx.fillStyle = "#282828";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(titleText, bx + padX + dotR * 2 + dotGap, line1Cy + 0.5);
+
+  if (showSpeciesSub) {
+    const line2Cy = by + padY + titleFontSize + lineGap + subFontSize / 2;
+    ctx.font = `${subFontSize}px "Press Start 2P", monospace`;
+    ctx.fillStyle = "#6E685F";
+    ctx.textAlign = "center";
+    ctx.fillText(prettyStarter.toUpperCase(), bx + w / 2, line2Cy + 0.5);
+  }
+
+  ctx.restore();
   ctx.imageSmoothingEnabled = false;
 
   return { x: bx, y: by, w, h };

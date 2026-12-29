@@ -43,7 +43,7 @@ export function useSocket() {
     coordinationEnabled: false,
     safeMode: true,
     protectedAgentCommands: [],
-    defaultSessionCommand: 'claude',
+    defaultSessionCommand: 'codex',
   });
   const [autoResponses, setAutoResponses] = useState([]);
   const [aiDiffs, setAiDiffs] = useState({});
@@ -237,11 +237,26 @@ export function useSocket() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         projectId,
-        name: `Session ${Date.now() % 10000}`,
-        command: aiStatus.defaultSessionCommand || 'claude',
+        command: aiStatus.defaultSessionCommand || 'codex',
       }),
     });
   }, [apiCall, aiStatus.defaultSessionCommand]);
+
+  const updateSession = useCallback((id, updates) => {
+    return apiCall(`/api/sessions/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates),
+    });
+  }, [apiCall]);
+
+  const forkSession = useCallback((id, name) => {
+    return apiCall(`/api/sessions/${id}/fork`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(name ? { name } : {}),
+    });
+  }, [apiCall]);
 
   const deleteSession = useCallback((id) => {
     return apiCall(`/api/sessions/${id}`, { method: 'DELETE' });
@@ -319,6 +334,8 @@ export function useSocket() {
     updateProject,
     createSession,
     quickCreateSession,
+    updateSession,
+    forkSession,
     deleteSession,
     attachTerminal,
     detachTerminal,

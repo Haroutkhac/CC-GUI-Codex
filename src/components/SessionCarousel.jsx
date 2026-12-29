@@ -1,4 +1,5 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { capitalize } from '../../shared/constants.js';
 
 const STATUS_COLORS = {
   idle: '#9E9E9E',
@@ -36,28 +37,39 @@ export default function SessionCarousel({
   summaries,
   onSelectSession,
   onCreateSession,
+  onCustomCreateSession,
+  onRenameSession,
   onDeleteSession,
+  onForkSession,
   onShowOptions,
   onClose,
+  onConfirm,
 }) {
-  // Use refs for callback props to keep the keydown listener stable
+  const [editingId, setEditingId] = useState(null);
+  const [editDraft, setEditDraft] = useState('');
+
   const onCreateSessionRef = useRef(onCreateSession);
   onCreateSessionRef.current = onCreateSession;
   const onSelectSessionRef = useRef(onSelectSession);
   onSelectSessionRef.current = onSelectSession;
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
+  const editingRef = useRef(editingId);
+  editingRef.current = editingId;
 
-  // Keyboard: 1-9 to jump, N to create (ESC handled by App.jsx global handler)
   useEffect(() => {
     const handleKey = (e) => {
+      if (editingRef.current) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
       if (e.key === 'n' || e.key === 'N') {
         e.preventDefault();
         onCreateSessionRef.current?.();
         return;
       }
       if (e.key >= '1' && e.key <= '9') {
-        const idx = parseInt(e.key) - 1;
+        const idx = parseInt(e.key, 10) - 1;
         if (idx < sessionsRef.current.length) {
           e.preventDefault();
           onSelectSessionRef.current?.(sessionsRef.current[idx].id);
@@ -68,6 +80,15 @@ export default function SessionCarousel({
     return () => window.removeEventListener('keydown', handleKey);
   }, []);
 
+  const commitRename = (sessionId) => {
+    const trimmed = editDraft.trim();
+    if (trimmed) {
+      onRenameSession?.(sessionId, trimmed);
+    }
+    setEditingId(null);
+    setEditDraft('');
+  };
+
   return (
     <div style={styles.overlay}>
       {/* Header */}
@@ -76,9 +97,10 @@ export default function SessionCarousel({
           <div style={styles.projectName}>{project?.name || 'Project'}</div>
           <div style={styles.regionTag}>
             {project?.region ? `${project.region} REGION` : ''}
+            {project?.path ? ` · ${project.path.replace(/^\/Users\/[^/]+/, '~')}` : ''}
           </div>
         </div>
-        <button style={styles.optionsBtn} onClick={() => onShowOptions?.()}>&#x22EF;</button>
+        <button style={styles.optionsBtn} onClick={() => onShowOptions?.()} title="Table options">&#x22EF;</button>
         <button style={styles.closeBtn} onClick={() => onClose?.()} title="Back to main view (Esc)">&#x2190; BACK</button>
       </div>
 
@@ -86,7 +108,7 @@ export default function SessionCarousel({
       <div style={styles.listContainer}>
         {sessions.length === 0 && (
           <div style={styles.emptyState}>
-            No sessions yet. Press <kbd style={styles.kbd}>N</kbd> to create one.
+            No Pokemon at this table yet. Press <kbd style={styles.kbd}>N</kbd> to spawn a Codex Pokemon.
           </div>
         )}
 
@@ -96,6 +118,8 @@ export default function SessionCarousel({
           const color = STATUS_COLORS[status] || STATUS_COLORS.idle;
           const bg = starterColor(session.starter);
           const isWaiting = status === 'waiting';
+          const isEditing = editingId === session.id;
+          const speciesLabel = capitalize(session.starter || 'pokemon');
 
           return (
             <div
@@ -104,7 +128,9 @@ export default function SessionCarousel({
                 ...styles.row,
                 ...(isWaiting ? { borderLeftColor: '#F5C542' } : {}),
               }}
-              onClick={() => onSelectSession?.(session.id)}
+              onClick={() => {
+                if (!isEditing) onSelectSession?.(session.id);
+              }}
             >
               {/* Number key */}
               <div style={styles.rowNum}>
@@ -116,13 +142,40 @@ export default function SessionCarousel({
               </div>
 
               {/* Starter icon */}
-              <div style={{ ...styles.starterDot, background: bg }}>
+              <div style={{ ...styles.starterDot, background: bg }} title={speciesLabel}>
                 {(session.starter || '?').slice(0, 3)}
               </div>
 
               {/* Info */}
               <div style={styles.rowInfo}>
-                <div style={styles.rowName}>{session.name || 'Unnamed'}</div>
+                {isEditing ? (
+                  <input
+                    style={styles.renameInput}
+                    value={editDraft}
+                    autoFocus
+                    onClick={e => e.stopPropagation()}
+                    onChange={e => setEditDraft(e.target.value)}
+                    onBlur={() => commitRename(session.id)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        commitRename(session.id);
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setEditingId(null);
+                        setEditDraft('');
+                      }
+                    }}
+                  />
+                ) : (
+                  <div style={styles.rowTitleLine}>
+                    <span style={styles.rowName}>{session.name || speciesLabel}</span>
+                    <span style={styles.speciesChip}>{speciesLabel}</span>
+                    <span style={styles.cmdChip}>{session.baseCommand || session.command || 'codex'}</span>
+                  </div>
+                )}
                 <div style={styles.rowSummary}>{summary || '\u2014'}</div>
               </div>
 
@@ -137,13 +190,43 @@ export default function SessionCarousel({
                 {STATUS_LABELS[status] || status.toUpperCase()}
               </div>
 
+              {/* Rename button */}
+              <button
+                style={styles.actionBtn}
+                title="Rename Pokemon title"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setEditingId(session.id);
+                  setEditDraft(session.name || speciesLabel);
+                }}
+              >
+                ✎
+              </button>
+
+              {/* Fork button */}
+              {onForkSession && (
+                <button
+                  style={styles.actionBtn}
+                  title="Fork session into a new Pokemon"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onForkSession(session.id);
+                  }}
+                >
+                  ⑂
+                </button>
+              )}
+
               {/* Dismiss button */}
               <button
                 style={styles.dismissBtn}
-                title={`Release ${session.starter || 'Pokemon'}`}
+                title={`Release ${session.name || speciesLabel}`}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (confirm(`Release ${session.starter || 'this Pokemon'}?`)) {
+                  const msg = `Release ${session.name || speciesLabel}? This can't be undone!`;
+                  if (onConfirm) {
+                    onConfirm(msg, () => onDeleteSession?.(session.id));
+                  } else {
                     onDeleteSession?.(session.id);
                   }
                 }}
@@ -155,13 +238,17 @@ export default function SessionCarousel({
         })}
       </div>
 
-      {/* Footer with New Session */}
+      {/* Footer with Quick Spawn + Custom Named Session */}
       <div style={styles.footer}>
         <button style={styles.newBtn} onClick={() => onCreateSession?.()}>
-          <kbd style={styles.kbd}>N</kbd> NEW SESSION
+          <kbd style={styles.kbd}>N</kbd> QUICK SPAWN (CODEX)
         </button>
+        {onCustomCreateSession && (
+          <button style={styles.customBtn} onClick={() => onCustomCreateSession()}>
+            + CUSTOM TITLE / CMD
+          </button>
+        )}
       </div>
-
     </div>
   );
 }
@@ -209,6 +296,9 @@ const styles = {
     fontFamily: font,
     opacity: 0.65,
     letterSpacing: '1px',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
   },
   optionsBtn: {
     background: 'none',
@@ -302,12 +392,46 @@ const styles = {
     flexDirection: 'column',
     gap: '4px',
   },
+  rowTitleLine: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    minWidth: 0,
+  },
   rowName: {
     fontSize: '10px',
     fontFamily: font,
     whiteSpace: 'nowrap',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
+  },
+  speciesChip: {
+    fontSize: '7px',
+    color: '#C0B8A0',
+    border: '1px solid rgba(248, 248, 240, 0.22)',
+    padding: '2px 5px',
+    borderRadius: '2px',
+    flexShrink: 0,
+  },
+  cmdChip: {
+    fontSize: '6px',
+    color: '#78C8F0',
+    border: '1px solid rgba(120, 200, 240, 0.35)',
+    padding: '2px 5px',
+    borderRadius: '2px',
+    flexShrink: 0,
+    textTransform: 'uppercase',
+  },
+  renameInput: {
+    fontFamily: font,
+    fontSize: '9px',
+    padding: '5px 8px',
+    background: '#F8F8F0',
+    color: '#282828',
+    border: '2px solid #F5C542',
+    outline: 'none',
+    width: '100%',
+    maxWidth: '340px',
   },
   rowSummary: {
     fontSize: '8px',
@@ -327,6 +451,23 @@ const styles = {
     borderRadius: '4px',
     letterSpacing: '0.5px',
   },
+  actionBtn: {
+    flexShrink: 0,
+    background: 'none',
+    border: '2px solid rgba(248, 248, 240, 0.3)',
+    color: '#F8F8F0',
+    fontFamily: font,
+    fontSize: '11px',
+    width: '26px',
+    height: '26px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    borderRadius: '4px',
+    padding: 0,
+    opacity: 0.75,
+  },
   dismissBtn: {
     flexShrink: 0,
     background: 'none',
@@ -342,8 +483,7 @@ const styles = {
     cursor: 'pointer',
     borderRadius: '4px',
     padding: 0,
-    opacity: 0.6,
-    transition: 'opacity 0.15s, background 0.15s',
+    opacity: 0.75,
   },
   footer: {
     padding: '12px 16px',
@@ -351,22 +491,33 @@ const styles = {
     background: '#383838',
     flexShrink: 0,
     display: 'flex',
+    gap: '10px',
     justifyContent: 'center',
   },
   newBtn: {
     background: 'none',
-    border: '2px dashed rgba(248, 248, 240, 0.4)',
+    border: '2px dashed rgba(248, 248, 240, 0.5)',
     color: '#F8F8F0',
     fontFamily: font,
     fontSize: '9px',
-    padding: '10px 20px',
+    padding: '10px 18px',
     cursor: 'pointer',
     borderRadius: '4px',
     display: 'flex',
     alignItems: 'center',
     gap: '10px',
-    transition: 'background 0.1s',
-    width: '100%',
+    flex: 1,
     justifyContent: 'center',
+  },
+  customBtn: {
+    background: 'rgba(248, 248, 240, 0.1)',
+    border: '2px solid rgba(248, 248, 240, 0.35)',
+    color: '#F8F8F0',
+    fontFamily: font,
+    fontSize: '8px',
+    padding: '10px 14px',
+    cursor: 'pointer',
+    borderRadius: '4px',
+    flexShrink: 0,
   },
 };
