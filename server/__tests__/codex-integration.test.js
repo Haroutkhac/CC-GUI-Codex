@@ -1,12 +1,30 @@
 import { describe, it, expect, vi } from 'vitest';
 import { StateDetector } from '../state-detector.js';
 import { TranscriptWatcher } from '../transcript-watcher.js';
-import { extractCodexStates, getDefaultSessionCommand } from '../utils.js';
+import { extractCodexStates, getDefaultSessionCommand, cleanAgentEnv } from '../utils.js';
 import { buildSpawnSpec } from '../socket-handlers.js';
 
 describe('Codex defaults and spawn spec', () => {
   it('defaults session command to codex when DEFAULT_SESSION_COMMAND is unset', () => {
     expect(getDefaultSessionCommand({})).toBe('codex');
+  });
+
+  it('strips parent agent env vars (CODEX_THREAD_ID, CODEX_CI, CLAUDECODE) from child PTY env', () => {
+    const cleaned = cleanAgentEnv({
+      HOME: '/Users/test',
+      PATH: '/usr/bin',
+      CODEX_CI: '1',
+      CODEX_THREAD_ID: '01a2-parent',
+      CODEX_SESSION_ID: '01a2-parent',
+      CLAUDECODE: '1',
+      USER: 'test',
+    });
+    expect(cleaned.CODEX_CI).toBeUndefined();
+    expect(cleaned.CODEX_THREAD_ID).toBeUndefined();
+    expect(cleaned.CODEX_SESSION_ID).toBeUndefined();
+    expect(cleaned.CLAUDECODE).toBeUndefined();
+    expect(cleaned.USER).toBe('test');
+    expect(cleaned.TERM).toBe('xterm-256color');
   });
 
   it('adds --no-alt-screen for fresh codex sessions', () => {
@@ -58,6 +76,12 @@ describe('Codex OSC 7501 state detection', () => {
     expect(detector.getStatus('c1')).toBe('waiting');
     const lastCall = onChange.mock.calls[onChange.mock.calls.length - 1];
     expect(lastCall[3]).toEqual({ waitingReason: 'permission_prompt', blockedId: 'startup/trust' });
+
+    // Clearing block resets detail to null
+    detector.ingest('c1', '\x1b]7501;state=clear:app=codex\x1b\\');
+    expect(detector.getStatus('c1')).toBe('active');
+    const clearCall = onChange.mock.calls[onChange.mock.calls.length - 1];
+    expect(clearCall[3]).toBeNull();
   });
 });
 

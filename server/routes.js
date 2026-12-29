@@ -51,6 +51,47 @@ export function registerRoutes(app, { store, aiOrchestrator, worktreeManager, te
     res.json(project);
   });
 
+  app.post('/api/projects/clone', async (req, res) => {
+    const { nameWithOwner, name, targetDir } = req.body || {};
+    if (!nameWithOwner || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(nameWithOwner)) {
+      return res.status(400).json({ error: 'Valid owner/repo (nameWithOwner) required' });
+    }
+
+    const repoName = (name || nameWithOwner.split('/')[1] || 'project').trim();
+    const defaultBaseDir = fs.existsSync(path.join(os.homedir(), 'Documents', 'ChatGPT'))
+      ? path.join(os.homedir(), 'Documents', 'ChatGPT')
+      : path.join(os.homedir(), 'Projects');
+    const baseDir = targetDir
+      ? path.resolve(String(targetDir).replace(/^~/, os.homedir()))
+      : defaultBaseDir;
+
+    await fs.promises.mkdir(baseDir, { recursive: true });
+    const destPath = path.join(baseDir, repoName);
+
+    if (!fs.existsSync(destPath)) {
+      const extraPath = [`${os.homedir()}/.local/bin`, '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH].filter(Boolean).join(':');
+      const cloneErr = await new Promise((resolve) => {
+        execFile('gh', ['repo', 'clone', nameWithOwner, destPath], { timeout: 60000, env: { ...process.env, PATH: extraPath } }, (err, _stdout, stderr) => {
+          resolve(err ? (stderr || err.message || 'gh repo clone failed') : null);
+        });
+      });
+      if (cloneErr) {
+        return res.status(500).json({ error: `Clone failed: ${String(cloneErr).trim()}` });
+      }
+    }
+
+    const existing = store.getProjects().find(p => p.path === destPath);
+    if (existing) {
+      discoveryCache = null;
+      return res.json(existing);
+    }
+
+    const project = store.createProject(repoName, destPath);
+    discoveryCache = null;
+    io.emit('projects:updated', store.getProjects());
+    res.json(project);
+  });
+
   app.patch('/api/projects/:id', (req, res) => {
     const project = store.getProject(req.params.id);
     if (!project) return res.status(404).json({ error: 'project not found' });

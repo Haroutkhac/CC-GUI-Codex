@@ -7,3 +7,4 @@ data/store.json
 data/*.bak
 data/scrollback/
 .gstack/
+data/dev.log

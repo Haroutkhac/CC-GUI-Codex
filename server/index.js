@@ -139,6 +139,8 @@ for (const session of store.getSessions()) {
   if (session.unsafeCommand !== commandMeta.unsafeCommand) normalization.unsafeCommand = commandMeta.unsafeCommand;
   if (session.status === 'active' || session.status === 'working' || session.status === 'waiting') {
     normalization.status = 'idle';
+    normalization.granularState = 'idle';
+    normalization.stateDetail = null;
   }
   if (Object.keys(normalization).length > 0) {
     store.updateSession(session.id, normalization);

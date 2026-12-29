@@ -1043,3 +1043,15 @@ html, body, #root {
   border: 1px solid #C8BFA8;
   flex-shrink: 0;
 }
+
+.agent-card-rename-input {
+  font-family: 'Press Start 2P', monospace;
+  font-size: 8px;
+  color: #282828;
+  background: #FFF;
+  border: 2px solid #3060A0;
+  padding: 2px 5px;
+  outline: none;
+  flex: 1;
+  min-width: 110px;
+}

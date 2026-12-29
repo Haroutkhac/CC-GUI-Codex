@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { capitalize } from '../../shared/constants.js';
+import PokemonSprite from './PokemonSprite.jsx';
 
 const STATUS_COLORS = {
   idle: '#9E9E9E',
@@ -141,9 +142,9 @@ export default function SessionCarousel({
                 )}
               </div>
 
-              {/* Starter icon */}
-              <div style={{ ...styles.starterDot, background: bg }} title={speciesLabel}>
-                {(session.starter || '?').slice(0, 3)}
+              {/* Starter sprite */}
+              <div style={{ ...styles.starterDot, background: 'rgba(248, 248, 240, 0.12)', border: `2px solid ${bg}` }} title={speciesLabel}>
+                <PokemonSprite starter={session.starter} scale={2} title={speciesLabel} />
               </div>
 
               {/* Info */}

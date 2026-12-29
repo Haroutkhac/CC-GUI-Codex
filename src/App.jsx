@@ -13,7 +13,7 @@ export default function App() {
   const {
     socket, connected, projects, sessions, summaries, notifications, orchestratorQueue,
     aiSummaries, aiDiffs, aiBranches, aiConflicts, prStatuses, aiStatus,
-    createProject, deleteProject, updateProject, createSession, quickCreateSession,
+    createProject, cloneProject, deleteProject, updateProject, createSession, quickCreateSession,
     updateSession, forkSession, deleteSession,
     attachTerminal, detachTerminal, sendTerminalInput, resizeTerminal, restartTerminal,
     dismissNotification, pushNotification, createPR,
@@ -141,6 +141,22 @@ export default function App() {
       setDialogError(err.message || 'Failed to create project');
     }
   }, [createProject]);
+
+  const handleCloneProject = useCallback(async (nameWithOwner, name) => {
+    try {
+      setDialogError(null);
+      const project = await cloneProject(nameWithOwner, name);
+      setDialog(null);
+      setDialogData(null);
+      if (project?.id) {
+        setActiveProjectId(project.id);
+        setFocusRequest({ projectId: project.id, ts: Date.now() });
+      }
+    } catch (err) {
+      console.error('Failed to clone project:', err);
+      setDialogError(err.message || 'Failed to clone repository');
+    }
+  }, [cloneProject]);
 
   const handleCreateSession = useCallback(async (projectId, name, command) => {
     try {
@@ -362,6 +378,7 @@ export default function App() {
               setDialogData(proj);
               setDialog('createSession');
             }}
+            onRenameSession={handleRenameSession}
             onForkSession={handleForkSession}
             onDeleteSession={handleDismissNPC}
             onCreatePR={createPR}
@@ -437,6 +454,7 @@ export default function App() {
       {dialog === 'createProject' && (
         <CreateProjectDialog
           onSubmit={handleCreateProject}
+          onClone={handleCloneProject}
           onCancel={() => { setDialog(null); setDialogData(null); setDialogError(null); }}
           serverError={dialogError}
         />

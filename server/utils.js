@@ -149,17 +149,38 @@ export function extractCodexStates(str) {
  * Run a one-shot non-interactive LLM prompt via local Codex CLI (fallback to Claude CLI).
  * Used for session summaries and PR title/body generation.
  */
+/**
+ * Build a clean environment for child Codex/Claude processes so parent agent
+ * session variables (CODEX_THREAD_ID, CODEX_SESSION_ID, CODEX_CI, CLAUDECODE)
+ * never leak into spawned interactive PTYs or background prompts.
+ */
+export function cleanAgentEnv(baseEnv = process.env) {
+  const home = baseEnv.HOME || os.homedir();
+  const extraPaths = [
+    `${home}/.local/bin`,
+    `${home}/.bun/bin`,
+    `${home}/.npm-global/bin`,
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+  ];
+  const env = {
+    ...baseEnv,
+    TERM: 'xterm-256color',
+    PATH: [...extraPaths, baseEnv.PATH].filter(Boolean).join(':'),
+  };
+  for (const k of ['CODEX_CI', 'CODEX_SESSION_ID', 'CODEX_THREAD_ID', 'CODEX_TOOL_CALL_ID', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT']) {
+    delete env[k];
+  }
+  return env;
+}
+
 export function runAgentTextPrompt(prompt, { timeoutMs = 45000 } = {}) {
   return new Promise((resolve, reject) => {
     const outFile = path.join(
       os.tmpdir(),
       `cc-gui-llm-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.txt`,
     );
-    const home = os.homedir();
-    const env = {
-      ...process.env,
-      PATH: [`${home}/.local/bin`, '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH].filter(Boolean).join(':'),
-    };
+    const env = cleanAgentEnv(process.env);
 
     const cleanup = () => {
       fs.promises.unlink(outFile).catch(() => {});

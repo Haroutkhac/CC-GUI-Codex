@@ -52,10 +52,11 @@ export function wireNotifications(io, { store, stateDetector, orchestrator, aiOr
       }
     }
 
-    const sessionUpdate = { status: newStatus, granularState };
-    if (detail) {
-      sessionUpdate.stateDetail = detail;
-    }
+    const sessionUpdate = {
+      status: newStatus,
+      granularState,
+      stateDetail: detail || null,
+    };
     store.updateSession(sessionId, sessionUpdate);
     io.emit('sessions:updated', store.getSessions());
 

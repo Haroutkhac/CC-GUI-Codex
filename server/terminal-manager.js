@@ -4,7 +4,7 @@ import os from 'os';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { SCROLLBACK_LIMIT } from './utils.js';
+import { SCROLLBACK_LIMIT, cleanAgentEnv } from './utils.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const shell = os.platform() === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/zsh';
@@ -84,18 +84,7 @@ export class TerminalManager {
     const { cwd, onData, onExit } = options;
 
     const home = process.env.HOME || os.homedir();
-    const extraPaths = [
-      `${home}/.local/bin`,
-      `${home}/.bun/bin`,
-      `${home}/.npm-global/bin`,
-      '/opt/homebrew/bin',
-      '/usr/local/bin',
-    ];
-    const env = {
-      ...process.env,
-      TERM: 'xterm-256color',
-      PATH: [...extraPaths, process.env.PATH].filter(Boolean).join(':'),
-    };
+    const env = cleanAgentEnv(process.env);
 
     const ptyProcess = pty.spawn(command || shell, args, {
       name: 'xterm-256color',

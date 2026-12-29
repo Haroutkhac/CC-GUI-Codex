@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { capitalize } from "../../shared/constants.js";
 import AlertsSection from "./AlertsSection.jsx";
+import PokemonSprite from "./PokemonSprite.jsx";
 
 const PRIORITY_COLORS = {
   4: "#C04040",
@@ -186,9 +187,10 @@ export default function ActivitySidebar({
                               className="sidebar-queue-item"
                               onClick={() => onSelectSession(session.id)}
                             >
+                              <PokemonSprite starter={session.starter} scale={1.5} title={species} />
                               <div
                                 className={`sidebar-dot-sm ${status === "waiting" ? "blink" : ""}`}
-                                style={{ background: dotColor }}
+                                style={{ background: dotColor, marginTop: 8 }}
                               />
                               <div className="sidebar-queue-info">
                                 <div className="sidebar-queue-top">

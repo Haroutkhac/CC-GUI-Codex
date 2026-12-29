@@ -34,12 +34,17 @@ export class TranscriptWatcher {
       if (!fs.existsSync(dbPath)) return resolve(null);
 
       const escapedId = String(codexSessionId || '').replace(/'/g, "''");
+      let realCwd = cwd || '';
+      try { realCwd = fs.realpathSync(realCwd); } catch { /* ignore */ }
       const escapedCwd = String(cwd || '').replace(/'/g, "''");
-      const minCreated = Math.max(0, Math.floor((startedAfterSec || 0) - 10));
+      const escapedRealCwd = String(realCwd || '').replace(/'/g, "''");
+      const minTime = Math.max(0, Math.floor((startedAfterSec || 0) - 15));
 
+      const isDedicatedWorktree = String(cwd || '').includes('/.cc-gui/worktrees/');
+      const timeClause = isDedicatedWorktree ? '' : ` AND updated_at >= ${minTime}`;
       const sql = codexSessionId
         ? `SELECT id || '|' || rollout_path || '|' || COALESCE(title, '') FROM threads WHERE id = '${escapedId}' LIMIT 1;`
-        : `SELECT id || '|' || rollout_path || '|' || COALESCE(title, '') FROM threads WHERE cwd = '${escapedCwd}' AND created_at >= ${minCreated} ORDER BY created_at DESC LIMIT 1;`;
+        : `SELECT id || '|' || rollout_path || '|' || COALESCE(title, '') FROM threads WHERE (cwd = '${escapedCwd}' OR cwd = '${escapedRealCwd}')${timeClause} ORDER BY updated_at DESC LIMIT 1;`;
 
       execFile('sqlite3', [dbPath, sql], { timeout: 3000 }, (err, stdout) => {
         if (err || !stdout) return resolve(null);

@@ -346,10 +346,10 @@ export class StateDetector {
     }
     const mergedDetail = Object.keys(detail).length > 0 ? detail : null;
 
-    const detailChanged = mergedDetail &&
-      JSON.stringify(mergedDetail) !== JSON.stringify(state._lastEmittedDetail);
+    const detailChanged = JSON.stringify(mergedDetail) !== JSON.stringify(state._lastEmittedDetail);
+    const granularChanged = granularState !== state.granularState;
 
-    if (newStatus !== state.resolvedStatus || detailChanged) {
+    if (newStatus !== state.resolvedStatus || granularChanged || detailChanged) {
       state.resolvedStatus = newStatus;
       state.granularState = granularState;
       state._lastEmittedDetail = mergedDetail;

@@ -211,6 +211,14 @@ export function useSocket() {
     });
   }, [apiCall]);
 
+  const cloneProject = useCallback((nameWithOwner, name) => {
+    return apiCall('/api/projects/clone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nameWithOwner, name }),
+    });
+  }, [apiCall]);
+
   const deleteProject = useCallback((id) => {
     return apiCall(`/api/projects/${id}`, { method: 'DELETE' });
   }, [apiCall]);
@@ -330,6 +338,7 @@ export function useSocket() {
     aiConflicts,
     prStatuses,
     createProject,
+    cloneProject,
     deleteProject,
     updateProject,
     createSession,

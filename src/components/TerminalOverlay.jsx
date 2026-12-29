@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { useTerminalSession } from '../hooks/useTerminalSession.js';
+import PokemonSprite from './PokemonSprite.jsx';
 import '@xterm/xterm/css/xterm.css';
 
 // Quick action toolbar buttons (mobile + accessibility shortcuts)
@@ -172,6 +173,7 @@ export default function TerminalOverlay({
       <div className="terminal-header">
         <div className="terminal-title">
           <span className="terminal-dot green" />
+          {starterName && <PokemonSprite starter={starterName} scale={1.5} title={starterName} />}
           {editingTitle ? (
             <input
               className="terminal-title-input"

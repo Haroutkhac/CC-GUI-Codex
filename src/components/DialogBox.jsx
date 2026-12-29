@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { authFetch } from '../authFetch.js';
+import { capitalize } from '../../shared/constants.js';
+import PokemonSprite from './PokemonSprite.jsx';
 
 function ValidationError({ message }) {
   if (!message) return null;
@@ -32,13 +34,14 @@ function MenuArrow() {
   return <span className="pkmn-arrow">{'\u25B6'}</span>;
 }
 
-export function CreateProjectDialog({ onSubmit, onCancel, serverError }) {
+export function CreateProjectDialog({ onSubmit, onClone, onCancel, serverError }) {
   const [mode, setMode] = useState('pick'); // 'pick' or 'manual'
   const [name, setName] = useState('');
   const [path, setPath] = useState('');
   const [search, setSearch] = useState('');
   const [discovered, setDiscovered] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [cloningRepo, setCloningRepo] = useState(null);
 
   useEffect(() => {
     authFetch('/api/discover')
@@ -51,16 +54,23 @@ export function CreateProjectDialog({ onSubmit, onCancel, serverError }) {
     onSubmit(repo.name, repo.path);
   };
 
-  const handlePickGithub = (repo) => {
+  const handlePickGithub = async (repo) => {
     if (repo.path) {
-      // Already cloned locally
       onSubmit(repo.name, repo.path);
-    } else {
-      // Set manual mode with name pre-filled, user needs to clone or enter path
-      setMode('manual');
-      setName(repo.name);
-      setPath('');
+      return;
     }
+    if (onClone && repo.nameWithOwner) {
+      try {
+        setCloningRepo(repo.nameWithOwner);
+        await onClone(repo.nameWithOwner, repo.name);
+      } finally {
+        setCloningRepo(null);
+      }
+      return;
+    }
+    setMode('manual');
+    setName(repo.name);
+    setPath('');
   };
 
   const [validationError, setValidationError] = useState('');
@@ -131,7 +141,9 @@ export function CreateProjectDialog({ onSubmit, onCancel, serverError }) {
           </div>
 
           <div className="discover-list">
-            {loading ? (
+            {cloningRepo ? (
+              <div className="discover-loading">Cloning {cloningRepo}...</div>
+            ) : loading ? (
               <div className="discover-loading">Scanning...</div>
             ) : (
               <>
@@ -153,7 +165,7 @@ export function CreateProjectDialog({ onSubmit, onCancel, serverError }) {
                           </span>
                         </span>
                         {r.source === 'both' && <span className="discover-badge">LOCAL</span>}
-                        {r.source === 'github' && <span className="discover-badge remote">REMOTE</span>}
+                        {r.source === 'github' && <span className="discover-badge remote">CLONE</span>}
                       </button>
                     ))}
                   </div>
@@ -295,28 +307,32 @@ export function TableContextMenu({ project, sessions, onCreateSession, onDeleteP
             </div>
           ) : (
             <div className="pkmn-session-list">
-              {projectSessions.map(s => (
-                <div key={s.id} className={`pkmn-session-item status-${s.status}`} style={{ display: 'flex', alignItems: 'center' }}>
-                  <button
-                    style={{ flex: 1, display: 'flex', alignItems: 'center', background: 'none', border: 'none', color: 'inherit', font: 'inherit', cursor: 'pointer', padding: 0, textAlign: 'left' }}
-                    onClick={() => onSelectSession?.(s.id)}
-                  >
-                    <span className="pkmn-session-starter">{s.starter}</span>
-                    <span className="pkmn-session-name">{s.name}</span>
-                    <span className={`pkmn-session-status ${s.status}`}>{s.status}</span>
-                  </button>
-                  <button
-                    className="pkmn-dismiss-btn"
-                    title={`Release ${s.starter}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      confirmThen(`Release ${s.starter}? This can't be undone!`, () => onDeleteSession?.(s.id));
-                    }}
-                  >
-                    ✕
-                  </button>
-                </div>
-              ))}
+              {projectSessions.map(s => {
+                const displayTitle = s.name || capitalize(s.starter || 'Pokemon');
+                return (
+                  <div key={s.id} className={`pkmn-session-item status-${s.status}`} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <button
+                      style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 8, background: 'none', border: 'none', color: 'inherit', font: 'inherit', cursor: 'pointer', padding: 0, textAlign: 'left' }}
+                      onClick={() => onSelectSession?.(s.id)}
+                    >
+                      <PokemonSprite starter={s.starter} scale={1.5} title={capitalize(s.starter)} />
+                      <span className="pkmn-session-name">{displayTitle}</span>
+                      <span className="pkmn-session-starter">{s.starter}</span>
+                      <span className={`pkmn-session-status ${s.status}`}>{s.status}</span>
+                    </button>
+                    <button
+                      className="pkmn-dismiss-btn"
+                      title={`Release ${displayTitle}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        confirmThen(`Release ${displayTitle}? This can't be undone!`, () => onDeleteSession?.(s.id));
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
 
